@@ -597,7 +597,7 @@ class App {
 
   buildToolbar() {
     this.toolbarEl = document.getElementById('toolbar');
-    const groups = [['select', 'node', 'drag', 'lasso'], ['pen', 'polygon', 'pencil', 'smooth', 'deform', 'line', 'arrow'], ['split', 'reshape'], ['rect', 'ellipse', 'text', 'point'], ['scissors', 'eyedropper', 'pan', 'zoom']];
+    const groups = [['select', 'node', 'drag', 'lasso'], ['pen', 'polygon', 'pencil', 'smooth', 'deform', 'line', 'arrow'], ['split', 'reshape', 'rotate'], ['rect', 'ellipse', 'text', 'point'], ['scissors', 'eyedropper', 'pan', 'zoom']];
     const els = [];
     groups.forEach((g, gi) => {
       if (gi) els.push(h('div', { class: 'tsep' }));
@@ -1312,7 +1312,7 @@ class App {
           g.canJoin ? it(g.lines.length === 1 ? 'Cerrar trazo (Join)' : 'Unir líneas (Join)', 'Ctrl+J', () => this.joinSelected()) : null,
           g.canMerge ? it('Fusionar polígonos (Merge)', 'Ctrl+J', () => this.mergeSelected()) : null,
           it('Dividir (Split): línea que cruza o corte arrastrado…', 'U', () => ed.setTool('split')),
-          g.polys.length + g.lines.length ? it('Reshape: redibujar el contorno con una línea…', 'R', () => ed.setTool('reshape')) : null,
+          g.polys.length + g.lines.length ? it('Reshape: redibujar el contorno con una línea…', 'L', () => ed.setTool('reshape')) : null,
           g.canHole ? it('Hueco con la forma de arriba (Hole)', '', () => this.holeSelected(false)) : null,
           g.canHole ? it('Hueco conservando la forma (Hole)', '', () => this.holeSelected(true)) : null,
           g.canHoleDraw ? it('Hueco dibujando una forma (Hole)…', '', () => this.holeByDrawing()) : null,
@@ -1524,7 +1524,7 @@ class App {
       h('div', { class: 'mh' }, 'Polígonos'),
       item('Fusionar polígonos (Merge)', () => this.mergeSelected(), g.canMerge, 'Selecciona dos o más polígonos', 'Ctrl+J'),
       item('Dividir (Split): tocar una línea que cruza, o arrastrar un corte…', () => this.editor.setTool('split'), true, '', 'U'),
-      item('Reshape: redibujar el contorno con una línea…', () => this.editor.setTool('reshape'), g.lines.length + g.polys.length > 0, 'Selecciona un polígono o una línea', 'R'),
+      item('Reshape: redibujar el contorno con una línea…', () => this.editor.setTool('reshape'), g.lines.length + g.polys.length > 0, 'Selecciona un polígono o una línea', 'L'),
       item('Hueco con la forma de arriba (Hole)', () => this.holeSelected(false), g.canHole, 'Selecciona el polígono y, encima, la forma que lo abre'),
       item('Hueco conservando la forma (Hole)', () => this.holeSelected(true), g.canHole, 'Selecciona el polígono y, encima, la forma que lo abre'),
       item('Hueco dibujando una forma (Hole)…', () => this.holeByDrawing(), g.canHoleDraw, 'Selecciona un polígono'),
