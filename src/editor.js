@@ -64,7 +64,8 @@ export const TOOLS = {
   node: { label: 'Nodos', key: 'a' },
   drag: { label: 'Drag (nodo con arrastre proporcional)', key: 'j' },
   split: { label: 'Dividir / Split (tocar una línea que cruza, o arrastrar un corte)', key: 'u' },
-  reshape: { label: 'Reshape (redibujar el contorno con una línea)', key: 'r' },
+  reshape: { label: 'Reshape (redibujar el contorno con una línea)', key: 'l' },
+  rotate: { label: 'Rotar (1.er clic = pivote, luego arrastrar)', key: 'r' },
   lasso: { label: 'Lazo', key: 'q' },
   pen: { label: 'Pluma / línea', key: 'p' },
   polygon: { label: 'Polígono', key: 'y' },
@@ -179,7 +180,9 @@ export class Editor {
     this.preview = null;
     this.guides = null;
     this.activeNode = null;
+    this.pivot = null;
     this.host.dataset.tool = tool;
+    if (tool === 'rotate') this.onMessage(this.selection.size ? 'Rotar: haz clic para fijar el pivote y luego arrastra (Mayús = pasos de 15°)' : 'Rotar: primero selecciona objetos', 6000);
     if (tool === 'split') this.onMessage('Dividir: con una línea o polígono seleccionado, toca otra línea que lo cruce, o arrastra el corte (se ve la línea auxiliar). Sin selección corta lo que cruces', 7000);
     if (tool === 'reshape') this.onMessage('Reshape: con el polígono (o la línea) seleccionado, arrastra una línea que salga del contorno y vuelva a entrar (crece) o lo atraviese (se recorta el lado menor; con Alt, el mayor)', 8000);
     this.changed();
@@ -719,6 +722,12 @@ export class Editor {
     // Rueda del ratón = zoom (el ajuste «Rueda: desplazar» la deja para mover
     // el mapa, y entonces Ctrl/Alt hacen zoom). El trackpad desplaza con dos
     // dedos y hace zoom con el pellizco (llega con Ctrl).
+    // Ctrl + rueda = desplaza a izquierda/derecha; Alt + rueda = zoom
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !this.isTrackpadWheel(e)) {
+      const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      this.view.panBy(-(d || e.deltaX), 0);
+      return;
+    }
     const zoomy = e.ctrlKey || e.metaKey || e.altKey || (this.settings.wheelMode !== 'pan' && !this.isTrackpadWheel(e));
     if (zoomy) {
       let dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
@@ -763,6 +772,19 @@ export class Editor {
         return this.selectDown(e, sp, wp, shift);
       case 'node':
         return this.nodeDown(e, sp, wp);
+      case 'rotate': {
+        const shapes = this.selectedShapes().filter((x) => !x.locked);
+        if (!shapes.length) return this.onMessage('Rotar: primero selecciona objetos');
+        if (!this.pivot) {
+          this.pivot = { x: wp[0], y: wp[1] };
+          this.onMessage('Pivote fijado: arrastra para rotar', 4000);
+          this.changed();
+          return;
+        }
+        this.history.begin();
+        this.drag = { mode: 'rotate', start: wp, center: { ...this.pivot }, shapes, base: this.doc };
+        return;
+      }
       case 'lasso':
         this.drag = { mode: 'lasso', pts: [wp] };
         return;
@@ -2709,6 +2731,10 @@ export class Editor {
       out.push(`<rect class="h" x="${r2(ir[2] - 5)}" y="${r2(ir[3] - 5)}" width="10" height="10" fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
     }
 
+    if (this.tool === 'rotate' && this.pivot) {
+      const [px, py] = this.view.toScreen(this.pivot.x, this.pivot.y);
+      out.push(`<circle cx="${r2(px)}" cy="${r2(py)}" r="7" fill="rgba(14,165,233,.2)" stroke="#0ea5e9" stroke-width="1.5"/><path d="M${r2(px - 11)} ${r2(py)}H${r2(px + 11)}M${r2(px)} ${r2(py - 11)}V${r2(py + 11)}" stroke="#0ea5e9" stroke-width="1.5"/>`);
+    }
     this.gradientOverlay(out);
 
     // nodos

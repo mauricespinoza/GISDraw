@@ -16,6 +16,7 @@ export const ICONS = {
   // Split: un polígono cortado por una línea auxiliar punteada
   split: s('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M2.5 21.5l19-19" stroke-dasharray="2.6 2.4"/>'),
   // Reshape: parte del contorno de un polígono redibujada
+  rotate: s('<path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 4v4h-4"/><circle cx="12" cy="12" r="1.5"/>'),
   reshape: s('<path d="M8.5 10H4v10h16V10h-4.5"/><path d="M8.5 10h7" stroke-dasharray="1.6 2" stroke-width="1.2"/><path d="M8.5 10c0-5.5 7-5.5 7 0"/>'),
   lasso: s('<path d="M7.2 16.6C4.6 15.4 3 13.3 3 10.9 3 6.8 7 3.5 12 3.5s9 3.3 9 7.4-4 7.4-9 7.4c-.9 0-1.8-.1-2.6-.3"/><circle cx="8" cy="17.4" r="1.6"/><path d="M8.6 19c.2 1.1-.3 2-1.3 2.6"/>'),
   // pluma Bézier: plumilla con su ranura
