@@ -723,7 +723,8 @@ export class Editor {
     // el mapa, y entonces Ctrl/Alt hacen zoom). El trackpad desplaza con dos
     // dedos y hace zoom con el pellizco (llega con Ctrl).
     // Ctrl + rueda = desplaza a izquierda/derecha; Alt + rueda = zoom
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !this.isTrackpadWheel(e)) {
+    const pinch = e.deltaMode === 0 && ((typeof e.wheelDeltaY === 'number' && e.wheelDeltaY !== 0 && e.wheelDeltaY % 120 !== 0) || (!e.wheelDeltaY && !Number.isInteger(e.deltaY) && Math.abs(e.deltaY) < 10));
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !pinch) {
       const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
       this.view.panBy(-(d || e.deltaX), 0);
       return;

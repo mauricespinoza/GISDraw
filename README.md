@@ -101,8 +101,8 @@ ocultan en Canvas (y en la lámina) y reaparecen al volver a GIS.
 | | Tablet | PC |
 |---|---|---|
 | Dibujar / usar la herramienta | **Apple Pencil** | botón izquierdo |
-| Desplazar | un dedo | botón central, barra espaciadora + arrastre, trackpad con dos dedos |
-| Zoom | pellizco | **rueda del mouse** (con cualquier escalado de pantalla de Windows), pellizco del trackpad, Ctrl + / − |
+| Desplazar | un dedo | botón central, barra espaciadora + arrastre, trackpad con dos dedos, **Ctrl + rueda** (izquierda/derecha) |
+| Zoom | pellizco | **rueda del mouse** (con cualquier escalado de pantalla de Windows), pellizco del trackpad, **Alt + rueda**, Ctrl + / − |
 | Seleccionar sin cambiar de herramienta | toque corto con el dedo | — |
 | Terminar línea | doble toque con el lápiz, botón «Terminar» | Enter, doble clic, botón derecho |
 | Cerrar polígono | tocar el primer vértice, botón «Cerrar forma» | clic en el primer vértice |
@@ -312,7 +312,7 @@ con el botón ⌨ de la barra superior):
 - Una tecla: **X** alterna relleno/trazo, **Mayús+X** los intercambia, **D**
   colores predeterminados, **/** ninguno, **Mayús+C** nodo esquina ↔ curva,
   **Tab** muestra u oculta el panel, F7 capas, Espacio = mano temporal,
-  Alt+rueda = zoom.
+  Ctrl+rueda = desplazar a los lados, Alt+rueda = zoom, **R** rotar (1.er clic = pivote).
 
 **Barra de propiedades** (arriba del mapa, como el panel de control de
 Illustrator): color y grosor del trazo, grosores frecuentes, tipo de línea,
