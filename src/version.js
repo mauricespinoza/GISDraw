@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v76';
+export const APP_VERSION = 'v77';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v77', 'El halo de color que marca la capa de lo seleccionado se ajusta al mínimo: sigue cada objeto sin margen (la línea con su mismo grosor, el polígono por su borde, el texto por su caja real y girada, el punto por su círculo) y no marca lo invisible'],
   ['v76', 'Pestaña Imagen: deslizador de transparencia de la imagen. Selección más precisa: un objeto solo se elige tocando lo que se ve (trazo y relleno visibles) con un margen mínimo (2 px ratón, 3 px lápiz, 6 px dedo); un trazo sin color ya no ensancha el área y las formas invisibles no se eligen tocando (sí con marco o lazo)'],
   ['v75', 'Menú «Selección ▾» junto a Geometría: seleccionar todo, invertir, por tipo (todo el texto, líneas, polígonos, puntos, grupos) y lo mismo que la selección por relleno, trazo, grosor, tipo de línea, opacidad, trama, ornamento, símbolo, tipografía, tamaño, fuente, color y contenido de texto; alcance todas las capas o solo una'],
   ['v74', 'Nueva pestaña Imagen: al seleccionar un raster (imagen, ortofoto, satelital, mapa escaneado) se ajustan exposición, brillo, contraste, luces, sombras, blancos, negros, saturación, vivacidad, temperatura, matiz, claridad, nitidez y viñeta, con Auto, preajustes, histograma y «Original» para comparar; los ajustes no modifican el archivo y se aplican también en el layout y al exportar'],
