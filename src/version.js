@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v71';
+export const APP_VERSION = 'v72';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v72', 'Intercambiar relleno y trazo (Mayús+X) corregido: actúa objeto por objeto y con degradados; activar o quitar relleno/trazo recupera el último color; botones de color más grandes; botón de disquete junto a Archivo para guardar en el mismo archivo'],
   ['v71', 'Mayús al dibujar con la Pluma/Polígono fija el tramo a múltiplos de 45° (0°, 45°, 90°…); Ctrl + rueda desplaza a los lados de forma más fiable'],
   ['v70', 'Ctrl + rueda desplaza el mapa a izquierda y derecha, Alt + rueda hace zoom; nueva herramienta Rotar (R): el primer clic fija el pivote. Reshape pasa a la tecla L'],
   ['v69', 'Importar de Illustrator: los polígonos con degradado (APMB, nube, bloque verde) vuelven a aparecer —llegaban como trazados abiertos y no se rellenaban—, y las líneas con degradado que se desvanecen a blanco ya no quedan invisibles'],

@@ -638,7 +638,7 @@ class App {
         { class: 'sw-row' },
         mini('◩', 'Predeterminado  D', () => this.defaultColors()),
         mini('⇄', 'Intercambiar  Mayús+X', () => this.swapColors()),
-        mini('⌀', 'Ninguno  /', () => this.noneColor()),
+        mini('⌀', 'Activar / quitar (el cuadro del frente)  /', () => this.noneColor()),
         (this.swGrad = h('button', { class: 'sw-mini sw-grad', 'data-tip': 'Relleno con degradado (arrastra sus colores y ángulo sobre el dibujo)', 'aria-label': 'Relleno con degradado', onclick: () => this.gradientColor() })),
       ),
     );
@@ -665,16 +665,23 @@ class App {
     this.message('Predeterminado: sin relleno, trazo negro 0,35 mm');
   }
 
+  /** Intercambia relleno y trazo en cada objeto seleccionado (cada uno con sus propios colores y opacidades). */
   swapColors() {
-    const st = this.shownStyle();
-    this.editStyle({ fill: st.stroke || 'none', stroke: st.fill || 'none', fillOpacity: st.fill === 'none' ? 1 : st.fillOpacity }, true);
+    this.editStyle(swapStyle, true);
+    this.updateSwatch();
   }
 
+  /** Activa o quita el relleno o el trazo (el cuadro que está al frente). */
   noneColor() {
-    const st = this.shownStyle();
     const k = this.swatchFront;
-    if (st[k] === 'none') return;
-    this.editStyle(k === 'fill' ? { fill: 'none', lastFill: st.fill } : { stroke: 'none', lastStroke: st.stroke }, true);
+    const on = isPainted(this.shownStyle()[k]);
+    this.setPaint(k, !on);
+  }
+
+  /** Activa (recuperando el último color) o quita el relleno o el trazo de lo seleccionado, objeto por objeto. */
+  setPaint(kind, on) {
+    this.editStyle((st) => paintPatch(st, kind, on), true);
+    this.updateSwatch();
   }
 
   /** Activa o quita el relleno degradado de lo seleccionado (o del próximo dibujo). */
@@ -722,7 +729,7 @@ class App {
       i.addEventListener('input', () => this.editStyle({ [kind]: i.value }, false));
       i.addEventListener('change', () => this.editStyle({ [kind]: i.value }, true));
       const wrap = h('label', { class: `pb-color${has ? '' : ' none'}`, 'data-tip': kind === 'fill' ? 'Color de relleno' : 'Color de trazo' }, i);
-      const off = h('button', { class: `pb-btn${has ? '' : ' on'}`, 'data-tip': has ? 'Quitar' : 'Activar', onclick: () => this.editStyle(has ? { [kind]: 'none', [kind === 'fill' ? 'lastFill' : 'lastStroke']: st[kind] } : { [kind]: (kind === 'fill' ? st.lastFill : st.lastStroke) || (kind === 'fill' ? '#86efac' : '#000000') }, true) }, '⌀');
+      const off = h('button', { class: `pb-btn${has ? '' : ' on'}`, 'data-tip': has ? 'Quitar' : 'Activar', onclick: () => this.setPaint(kind, !has) }, '⌀');
       return [wrap, off];
     };
     items.push(h('span', { class: 'pb-head' }, sel.length ? `${sel.length} sel.` : 'Nuevo'));
@@ -831,6 +838,7 @@ class App {
   buildTopbar() {
     const $ = (id) => document.getElementById(id);
     $('btn-undo').onclick = () => this.history.undo();
+    $('btn-save').onclick = () => this.saveProject().catch((err) => this.message(`Error: ${err.message}`, 6000));
     $('btn-redo').onclick = () => this.history.redo();
     $('btn-snap').onclick = () => this.saveSettings({ snap: !this.settings.snap });
     $('btn-trace').onclick = () => this.saveSettings({ trace: !this.settings.trace });
@@ -1953,18 +1961,24 @@ class App {
     return [h('span', { class: 'pb-l' }, 'Suavizado'), r, val];
   }
 
+  /**
+   * `patch` puede ser un objeto (el mismo cambio para todo) o una función
+   * `(estilo completo) => cambio`, para cambios que dependen del estilo de cada
+   * objeto (intercambiar relleno y trazo, activar o quitar uno de ellos).
+   */
   editStyle(patch, final) {
     const ed = this.editor;
     const sel = ed.selectedShapes();
+    const patchFor = (st) => (typeof patch === 'function' ? patch({ ...defaultStyle(), ...st }) : patch);
     if (!sel.length) {
-      this.setCurrentStyle({ ...this.currentStyle, ...patch }, { render: final });
+      this.setCurrentStyle({ ...this.currentStyle, ...patchFor(this.currentStyle) }, { render: final });
       return;
     }
     if (!final && !this.history.anchor) this.history.begin();
     const base = this.history.anchor || this.history.doc;
     const apply = (s) => {
       if (s.type === 'group') return { ...s, children: s.children.map((c, i) => (s.clip && i === 0 ? c : apply(c))) };
-      return { ...s, style: { ...s.style, ...patch } };
+      return { ...s, style: { ...s.style, ...patchFor(s.style) } };
     };
     const next = mapShapes(base, sel.map((s) => s.id), apply);
     if (final) {
@@ -3359,3 +3373,47 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 export { paperUnits, walkShapes };
+
+/* --------------------------------------------- relleno y trazo (puras) */
+
+function isPainted(c) {
+  return !!c && c !== 'none';
+}
+
+/**
+ * Cambio de estilo que intercambia relleno y trazo. Las opacidades se quedan
+ * en su papel, salvo que dejen invisible el color recién llegado; un relleno
+ * degradado pasa al trazo con su primer color.
+ */
+function swapStyle(st) {
+  const gradient = st.fillType === 'linear' || st.fillType === 'radial';
+  const fillColor = isPainted(st.fill) ? (gradient ? st.gradient?.stops?.[0]?.[1] || st.fill : st.fill) : 'none';
+  const strokeColor = isPainted(st.stroke) ? st.stroke : 'none';
+  const patch = { fill: strokeColor, stroke: fillColor };
+  if (gradient) patch.fillType = 'solid';
+  if (isPainted(strokeColor)) {
+    patch.lastFill = strokeColor;
+    if (!(st.fillOpacity > 0.05)) patch.fillOpacity = 0.35;
+  } else if (isPainted(fillColor)) patch.lastFill = fillColor;
+  if (isPainted(fillColor)) {
+    patch.lastStroke = fillColor;
+    if (!(st.strokeOpacity > 0.05)) patch.strokeOpacity = 1;
+    if (!(st.strokeWidth > 0)) patch.strokeWidth = 0.35;
+  } else if (isPainted(strokeColor)) patch.lastStroke = strokeColor;
+  return patch;
+}
+
+/** Cambio de estilo que activa (con el último color usado) o quita el relleno o el trazo. */
+function paintPatch(st, kind, on) {
+  const lastKey = kind === 'fill' ? 'lastFill' : 'lastStroke';
+  if (!on) return isPainted(st[kind]) ? { [kind]: 'none', [lastKey]: st[kind] } : {};
+  if (isPainted(st[kind])) return {};
+  const color = isPainted(st[lastKey]) ? st[lastKey] : kind === 'fill' ? '#86efac' : '#000000';
+  const patch = { [kind]: color };
+  if (kind === 'fill' && !(st.fillOpacity > 0.05)) patch.fillOpacity = 0.35;
+  if (kind === 'stroke') {
+    if (!(st.strokeWidth > 0)) patch.strokeWidth = 0.35;
+    if (!(st.strokeOpacity > 0.05)) patch.strokeOpacity = 1;
+  }
+  return patch;
+}

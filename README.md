@@ -574,7 +574,7 @@ entiende `mix-blend-mode`).
 | Proyecto `.gisdrawer` | sí, con sus imágenes y modelos de elevación incrustados | sí, **autocontenido**: lleva incrustados (base64) los archivos raster de sus capas (imágenes pegadas, GeoTIFF, mapas georreferenciados, DEM); además se guarda solo en el navegador |
 | **Google Drive** | cualquiera de los anteriores, elegido en Drive (Archivo → Importar → Desde Google Drive) | — |
 
-**Atajos de guardado**: **Ctrl+S** guarda al instante **en el mismo archivo**
+**Atajos de guardado**: **Ctrl+S** (o el botón del disquete junto a «Archivo») guarda al instante **en el mismo archivo**
 de la última vez (el que se abrió con Archivo → Abrir o con el que se guardó
 antes), sin preguntar; la primera vez pide dónde. **Ctrl+Mayús+S** es «Guardar
 como…». **Ctrl+S+D** (S y luego D, sin soltar Ctrl) guarda en el **mismo
