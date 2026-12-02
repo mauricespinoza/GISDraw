@@ -19,7 +19,7 @@ import { askChoice, askConfirm, askForm, askText } from './ui/dialog.js';
 import { DASHES, defaultStyle } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
-import { shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
+import { shapeBBox, unionBBox, walkShapes, newId, makeText, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, pickFiles, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
@@ -1861,12 +1861,15 @@ class App {
       }
       e.preventDefault();
     };
+    // lo último copiado o cortado: texto de un cuadro de edición o formas del dibujo (decide qué pega Ctrl+V)
     document.addEventListener('copy', (e) => {
-      if (editable(e.target) || !this.editor.selection.size) return;
+      if (editable(e.target)) return void (this.lastCopyKind = 'text');
+      if (!this.editor.selection.size) return;
       put(e, this.copy({ toSystem: false }));
     });
     document.addEventListener('cut', (e) => {
-      if (editable(e.target) || !this.editor.selection.size) return;
+      if (editable(e.target)) return void (this.lastCopyKind = 'text');
+      if (!this.editor.selection.size) return;
       put(e, this.cut({ toSystem: false }));
     });
     document.addEventListener('paste', (e) => {
@@ -2077,6 +2080,7 @@ class App {
    */
   copy({ toSystem = true } = {}) {
     this.clipboard = copyShapes(this.history.doc, this.editor.selection);
+    this.lastCopyKind = this.clipboard.length ? 'shapes' : this.lastCopyKind;
     this.pasteN = 0;
     this.updateContextBar();
     if (!this.clipboard.length) return null;
@@ -2228,7 +2232,11 @@ class App {
       if (blob?.type === 'image/svg+xml') return this.pasteText(await blob.text(), opts);
       if (blob) return this.pasteImage(blob);
     }
-    // 5. lo copiado en GISDrawer
+    // 5. texto suelto (p. ej. cortado o copiado de un cuadro de texto): pasa a ser un texto del dibujo.
+    //    Va ANTES de lo copiado en GISDrawer: si no, al pegar texto aparecían objetos copiados antes.
+    //    Si lo último fueron formas copiadas aquí y el portapapeles del sistema no las recibió, se pegan ellas.
+    if (plain.trim() && !(this.lastCopyKind === 'shapes' && this.clipboard.length)) return this.pasteTextObject(plain, opts);
+    // 6. lo copiado en GISDrawer
     if (this.clipboard.length) return this.pasteInternal(inPlace, where, anchor);
     if (imageSourcesFromHtml(html).length) return this.message('La página no deja leer esa imagen: usa clic derecho → «Copiar imagen» y vuelve a pegar.', 8000);
     this.message('El portapapeles no trae dibujo ni imagen. Desde Illustrator: Preferencias → Gestión del portapapeles → «Copiar como: código SVG».', 9000);
@@ -2285,6 +2293,26 @@ class App {
     this.editor.snapDirty = true;
     const [w, hgt] = r.sizeMm;
     this.message(`${r.shapes.length} objeto(s) pegados desde SVG (${w.toFixed(0)} × ${hgt.toFixed(0)} mm de papel a 1:${doc.refScale.toLocaleString('es-CL')})${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, r.warnings.length ? 9000 : 4000);
+  }
+
+  /**
+   * Texto plano del portapapeles → un texto nuevo en el centro de la vista, con el
+   * estilo de texto actual y seleccionado (se edita con doble clic). Conserva los
+   * saltos de línea.
+   */
+  pasteTextObject(raw, { where = 'front', anchor = null } = {}) {
+    const text = String(raw).replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/^\n+|\s+$/g, '').slice(0, 5000);
+    if (!text.trim()) return;
+    const layer = this.pasteLayer(anchor);
+    if (!layer) return;
+    const st = this.currentStyle;
+    const style = { ...st, fill: st.stroke !== 'none' ? st.stroke : '#111827', fillOpacity: 1, fillType: 'solid', stroke: 'none' };
+    const t = makeText(this.view.cx, this.view.cy, text, style, this.editor.newTextSize());
+    t.name = text.split('\n')[0].slice(0, 40);
+    this.history.commit(insertShapes(this.history.doc, layer.id, [t], { where, anchor }));
+    this.editor.setSelection([t.id]);
+    this.editor.snapDirty = true;
+    this.message('Texto pegado en el centro de la vista (doble clic para editarlo)', 3500);
   }
 
   /**
