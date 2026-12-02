@@ -602,7 +602,7 @@ class App {
     groups.forEach((g, gi) => {
       if (gi) els.push(h('div', { class: 'tsep' }));
       for (const t of g) {
-        const b = h('button', { 'data-tool': t, 'aria-label': TOOLS[t].label, 'data-tip': `${TOOLS[t].label}  ${TOOLS[t].key.toUpperCase()}`, html: ICONS[t], onclick: () => this.editor.setTool(t) });
+        const b = h('button', { 'data-tool': t, 'aria-label': TOOLS[t].label, 'data-tip': `${TOOLS[t].label}  ${TOOLS[t].key.toUpperCase()}${t === 'lasso' ? ' / Mayús+V' : ''}`, html: ICONS[t], onclick: () => this.editor.setTool(t) });
         els.push(b);
       }
     });
@@ -3287,7 +3287,7 @@ class App {
 
 const SHORTCUTS = [
   ['Herramientas', [
-    ['V', 'Selección'], ['A', 'Nodos'], ['Q', 'Lazo'], ['P', 'Pluma / línea'], ['Y', 'Polígono'], ['B', 'Lápiz'], ['N', 'Suavizar (pincel local)'],
+    ['V', 'Selección'], ['A', 'Nodos'], ['Q / Mayús+V', 'Lazo'], ['P', 'Pluma / línea'], ['Y', 'Polígono'], ['B', 'Lápiz'], ['N', 'Suavizar (pincel local)'],
     ['\\', 'Segmento'], ['W', 'Flecha'], ['M', 'Rectángulo'], ['E', 'Elipse'], ['T', 'Texto'], ['O', 'Punto'],
     ['C', 'Tijera'], ['I', 'Cuentagotas'], ['H', 'Mano'], ['Z', 'Zoom (Alt = alejar)'], ['Espacio', 'Mano temporal'],
   ]],

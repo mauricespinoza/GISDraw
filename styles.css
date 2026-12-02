@@ -873,6 +873,31 @@ body {
   background: #fff;
 }
 
+.layer[data-layer-id] {
+  user-select: none;
+}
+
+/* el nombre es el asa para arrastrar con el dedo; el resto de la fila sigue desplazando la lista */
+.layer .name {
+  touch-action: none;
+}
+
+.layer.dragging {
+  position: relative;
+  z-index: 5;
+  opacity: 0.9;
+  box-shadow: 0 6px 18px rgba(31, 22, 14, 0.25);
+  cursor: grabbing;
+}
+
+.layer.drop-above {
+  box-shadow: 0 -3px 0 var(--accent);
+}
+
+.layer.drop-below {
+  box-shadow: 0 3px 0 var(--accent);
+}
+
 .layer.active {
   border-color: var(--accent);
   background: #fffbeb;

@@ -9,7 +9,7 @@
  */
 
 import { adjustRuns } from '../richText.js';
-import { BLEND_MODES, defaultLabels, findLayer, makeRasterLayer, makeVectorLayer, addLayer, removeLayer, moveLayer, duplicateLayer, updateLayer, mapShapes, layerOfShape, layerColor } from '../doc.js';
+import { BLEND_MODES, defaultLabels, findLayer, makeRasterLayer, makeVectorLayer, addLayer, removeLayer, moveLayerNextTo, duplicateLayer, updateLayer, mapShapes, layerOfShape, layerColor } from '../doc.js';
 import { DASHES, MARKERS, POINT_SHAPES, defaultStyle, textMeasurer } from '../style.js';
 import { ORNAMENTS, ORNAMENT_LIMITS, ornamentDefaults } from '../ornaments.js';
 import { PATTERNS, PATTERN_GROUPS, patternPreview } from '../patterns.js';
@@ -244,6 +244,78 @@ export class Panels {
     ];
   }
 
+  /**
+   * Arrastrar una fila de la lista de capas la cambia de orden (ratón, lápiz o
+   * dedo). Se empieza a mover pasados unos píxeles, para no confundirlo con un
+   * toque que activa o despliega la capa; los botones no arrastran.
+   */
+  makeLayerDraggable(el, id) {
+    const app = this.app;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button, input, select, textarea, label, .more')) return;
+      if (e.pointerType === 'touch' && !e.target.closest('.name')) return; // con el dedo, solo desde el nombre
+      const list = el.parentElement;
+      if (!list) return;
+      const y0 = e.clientY;
+      let dragging = false;
+      let target = null; // { id, above }
+      const rows = () => [...list.children].filter((r) => r !== el && r.dataset.layerId);
+      const clearMarks = () => rows().forEach((r) => r.classList.remove('drop-above', 'drop-below'));
+      const move = (ev) => {
+        if (!dragging) {
+          if (Math.abs(ev.clientY - y0) < 6) return;
+          dragging = true;
+          el.classList.add('dragging');
+          try {
+            el.setPointerCapture(e.pointerId);
+          } catch {
+            /* sin captura: se sigue igual con los eventos de la ventana */
+          }
+        }
+        ev.preventDefault();
+        el.style.transform = `translateY(${ev.clientY - y0}px)`;
+        clearMarks();
+        target = null;
+        for (const r of rows()) {
+          const b = r.getBoundingClientRect();
+          if (ev.clientY < b.top + b.height / 2) {
+            target = { id: r.dataset.layerId, above: true };
+            r.classList.add('drop-above');
+            return;
+          }
+        }
+        const last = rows().pop();
+        if (last) {
+          target = { id: last.dataset.layerId, above: false };
+          last.classList.add('drop-below');
+        }
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        if (!dragging) return;
+        el.classList.remove('dragging');
+        el.style.transform = '';
+        clearMarks();
+        // tras un arrastre, el clic que sigue no debe activar ni desplegar la capa
+        const eat = (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+        };
+        el.addEventListener('click', eat, { capture: true, once: true });
+        setTimeout(() => el.removeEventListener('click', eat, { capture: true }), 0);
+        if (target) {
+          const next = moveLayerNextTo(this.doc, id, target.id, target.above);
+          if (next !== this.doc) app.history.commit(next);
+        }
+      };
+      window.addEventListener('pointermove', move, { passive: false });
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    });
+  }
+
   layerRow(l, hasSel = false) {
     const app = this.app;
     const doc = this.doc;
@@ -295,13 +367,9 @@ export class Panels {
             },
           })
         : null,
-      h(
-        'div',
-        {},
-        h('button', { class: 'ico', title: 'Subir', html: LAYER_ICONS.up, onclick: () => app.history.commit(moveLayer(this.doc, l.id, +1)) }),
-        h('button', { class: 'ico', title: 'Bajar', html: LAYER_ICONS.down, onclick: () => app.history.commit(moveLayer(this.doc, l.id, -1)) }),
-      ),
     );
+    el.dataset.layerId = l.id;
+    this.makeLayerDraggable(el, l.id);
     if (this.expanded.has(l.id)) {
       const more = h('div', { class: 'more' });
       more.append(
