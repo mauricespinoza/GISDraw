@@ -66,6 +66,7 @@ node test/smoothtopo.test.mjs # suavizado por arcos: nodos compartidos, sin perd
 node test/project.test.mjs   # proyecto .gisdrawer autocontenido (imágenes incrustadas)
 node test/transform.test.mjs # Transformar (mover/rotar/escalar exactos) y lectura de coordenadas
 node test/imageadjust.test.mjs # ajustes de imagen de rasters: brillo, contraste, Auto, histograma
+node test/hit.test.mjs        # área de selección: solo lo visible, margen mínimo
 node test/sw.test.mjs        # todo módulo está en el precache offline
 ```
 

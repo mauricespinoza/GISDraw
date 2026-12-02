@@ -24,7 +24,7 @@ import { imageRect } from './raster/rasterView.js';
 import { addShapes, allTopShapes, findTopShape, inLockedLayer, layerColor, layerOfShape, mapShapes, removeShapes, replaceShapes } from './doc.js';
 import { frozenPoints, group as groupShapes, setNodesFrozen, splitPath, ungroup as ungroupShapes } from './ops.js';
 import { layoutText, textCorners } from './textLayout.js';
-import { pickShape, shapesInBox, shapesInLasso, shapeDistance, flatRings } from './hit.js';
+import { HIT_TOL, pickShape, shapesInBox, shapesInLasso, shapeDistance, flatRings } from './hit.js';
 import { SnapIndex, buildGraph, smartTrace, pointKey } from './snapping.js';
 import { smoothAlong } from './smoothTool.js';
 import { buildTopology, smoothTopology } from './smoothTopo.js';
@@ -144,6 +144,11 @@ export class Editor {
 
   units() {
     return paperUnits(this.view, this.doc.refScale);
+  }
+
+  /** Margen (px) para tocar un objeto: el mínimo según con qué se apunta (ratón, lápiz o dedo). */
+  hitTol(e) {
+    return HIT_TOL[e?.pointerType] ?? HIT_TOL.pen;
   }
 
   est() {
@@ -648,7 +653,7 @@ export class Editor {
   /** Menú contextual: selecciona lo que está bajo el puntero y avisa a la app. */
   openContextMenu(sp, e) {
     if (!this.onContextMenu) return;
-    const hit = pickShape(this.doc, sp, this.view, this.units(), e?.pointerType === 'mouse' ? 6 : 12);
+    const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
     let node = null;
     if (this.tool === 'node' && this.nodeTarget()) {
       const shape = this.nodeTarget();
@@ -676,14 +681,14 @@ export class Editor {
   fingerTap(sp) {
     // Dividir / Reshape: el dedo corta con un toque igual que el lápiz o el ratón
     if (this.tool === 'split' || this.tool === 'reshape') {
-      const hit = pickShape(this.doc, sp, this.view, this.units(), 14);
+      const hit = pickShape(this.doc, sp, this.view, this.units(), HIT_TOL.touch);
       this.onCutTouch?.({ kind: this.tool, hit: hit?.shape || null, shift: this.addMode });
       return;
     }
     // con el dedo, un toque mientras se dibuja con el lápiz no hace nada:
     // evita vértices fantasma al apoyar la mano
     if (this.draft) return;
-    const hit = pickShape(this.doc, sp, this.view, this.units(), 14);
+    const hit = pickShape(this.doc, sp, this.view, this.units(), HIT_TOL.touch);
     if (this.tool === 'eyedropper' && hit) return this.applyEyedropper(hit.shape, sp);
     // tocar con el dedo fuera de lo seleccionado anula la herramienta activa y vuelve a Selección
     if (this.tool !== 'select' && !(hit && this.selection.has(hit.shape.id))) this.setTool('select');
@@ -797,7 +802,7 @@ export class Editor {
       case 'scissors':
         return this.scissorsAt(sp, wp);
       case 'eyedropper': {
-        const hit = pickShape(this.doc, sp, this.view, this.units(), 10, { includeLocked: true });
+        const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e), { includeLocked: true });
         if (hit) this.applyEyedropper(hit.shape, sp);
         return;
       }
@@ -1124,7 +1129,7 @@ export class Editor {
           this.onCutLine?.({ kind: d.kind, pts: line, alt: e.altKey });
         } else {
           // un toque: Split corta lo seleccionado con la línea tocada; Reshape solo elige
-          const hit = pickShape(this.doc, sp, this.view, this.units(), 10);
+          const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
           this.onCutTouch?.({ kind: d.kind, hit: hit?.shape || null, shift: e.shiftKey || this.addMode });
         }
         return;
@@ -1397,10 +1402,10 @@ export class Editor {
       }
       // los extremos de las líneas coinciden con los manejadores: un toque sin arrastrar elige lo que hay debajo
       this.drag.sp0 = sp;
-      this.drag.tapHit = pickShape(this.doc, sp, this.view, this.units(), e.pointerType === 'mouse' ? 6 : 10)?.shape.id || null;
+      this.drag.tapHit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e))?.shape.id || null;
       return;
     }
-    const hit = pickShape(this.doc, sp, this.view, this.units(), e.pointerType === 'mouse' ? 6 : 10);
+    const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
     if (hit) {
       const id = hit.shape.id;
       const already = this.selection.has(id);
@@ -1559,7 +1564,7 @@ export class Editor {
         }
       }
     }
-    const hit = pickShape(this.doc, sp, this.view, this.units(), 10);
+    const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
     // con varias seleccionadas, tocar una de ellas no deshace la selección (el doble clic inserta un nodo compartido)
     if (hit && this.selection.size > 1 && this.selection.has(hit.shape.id)) return;
     this.setSelection(hit ? [hit.shape.id] : []);
@@ -2110,7 +2115,7 @@ export class Editor {
   smoothDown(e, sp, wp) {
     let ids = this.selectedShapes().filter((s) => s.type === 'path' && !s.locked).map((s) => s.id);
     if (!ids.length) {
-      const hit = pickShape(this.doc, sp, this.view, this.units(), 14);
+      const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
       if (hit?.shape.type === 'path' && !hit.shape.locked) {
         ids = [hit.shape.id];
         this.setSelection(ids);
@@ -2136,7 +2141,7 @@ export class Editor {
   deformDown(e, sp, wp) {
     let ids = this.selectedShapes().filter((s) => s.type === 'path' && !s.locked).map((s) => s.id);
     if (!ids.length) {
-      const hit = pickShape(this.doc, sp, this.view, this.units(), 14);
+      const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
       if (hit?.shape.type === 'path' && !hit.shape.locked) {
         ids = [hit.shape.id];
         this.setSelection(ids);
@@ -2188,7 +2193,7 @@ export class Editor {
   dragDown(e, sp, wp) {
     const node = this.selectedNodeAt(sp);
     if (!node) {
-      const hit = pickShape(this.doc, sp, this.view, this.units(), 10);
+      const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
       if (hit && (e.shiftKey || this.addMode)) this.toggleSel(hit.shape.id);
       else this.setSelection(hit ? [hit.shape.id] : []);
       if (hit && hit.shape.type === 'path') this.onMessage('Drag: toma un nodo y arrástralo');
@@ -2387,7 +2392,7 @@ export class Editor {
   textAt(sp, wp) {
     const l = this.ensureDrawableLayer();
     if (!l) return;
-    const hit = pickShape(this.doc, sp, this.view, this.units(), 6);
+    const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol());
     if (hit && hit.shape.type === 'text') {
       this.setSelection([hit.shape.id]);
       this.onEditText(hit.shape);
@@ -2404,7 +2409,7 @@ export class Editor {
   }
 
   scissorsAt(sp, wp) {
-    const hit = pickShape(this.doc, sp, this.view, this.units(), 10);
+    const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol());
     if (!hit || hit.shape.type !== 'path') return this.onMessage('Toca una línea o polígono para cortarlo');
     const near = nearestOnPath(hit.shape.nodes, hit.shape.closed, { x: wp[0], y: wp[1] });
     if (!near || near.dist / this.view.mpp > 12) return;
@@ -2500,7 +2505,7 @@ export class Editor {
   onDoubleClick(e) {
     const sp = this.screenPoint(e);
     if (this.draft && (this.tool === 'pen' || this.tool === 'polygon')) return; // lo resuelve penDown
-    const hit = pickShape(this.doc, sp, this.view, this.units(), 8);
+    const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
     if (!hit) return;
     if (hit.shape.type === 'group' && this.tool === 'select' && this.enterGroup(hit.shape)) return;
     if (hit.shape.type === 'text') {

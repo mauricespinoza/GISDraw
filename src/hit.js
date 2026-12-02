@@ -13,6 +13,13 @@ import { flattenShape, shapeBBox } from './vector.js';
 import { layoutText } from './textLayout.js';
 import { textMeasurer } from './style.js';
 
+/**
+ * Margen (px de pantalla) alrededor de lo VISIBLE dentro del cual un toque
+ * elige el objeto: el mínimo que aún permite atinar a una línea fina con
+ * cada puntero (el dedo tapa más que el lápiz o el ratón).
+ */
+export const HIT_TOL = { mouse: 2, pen: 3, touch: 6 };
+
 const flatCache = new WeakMap(); // shape -> {tol, rings}
 
 export function flatRings(shape, tol) {
@@ -53,6 +60,13 @@ export function shapeDistance(shape, sp, view, units) {
       return Math.min(...shape.children.map((c) => shapeDistance(c, sp, view, units)));
     }
     default: {
+      // solo cuenta lo que se ve: un trazo sin color (o de opacidad 0) no ensancha
+      // el área, y una forma sin trazo ni relleno visibles no se elige tocando
+      const st = shape.style || {};
+      if ((st.opacity ?? 1) <= 0.02) return Infinity;
+      const strokeOn = !!st.stroke && st.stroke !== 'none' && (st.strokeWidth || 0) > 0 && (st.strokeOpacity ?? 1) > 0.02;
+      const filled = shape.closed && ((st.fill && st.fill !== 'none' && (st.fillOpacity ?? 1) > 0.02) || (st.pattern && st.pattern !== 'none' && (st.patternOpacity ?? 1) > 0.02));
+      if (!strokeOn && !filled) return Infinity;
       const rings = flatRings(shape, view.mpp * 0.5);
       let best = Infinity;
       const scr = rings.map((r) => r.pts.map(([x, y]) => P(x, y)));
@@ -60,17 +74,16 @@ export function shapeDistance(shape, sp, view, units) {
         const n = nearestOnPolyline(sp, scr[i], false);
         if (n) best = Math.min(best, Math.sqrt(n.distSq));
       }
-      const filled = shape.closed && shape.style.fill && shape.style.fill !== 'none' && (shape.style.fillOpacity ?? 1) > 0.02;
       if (filled && scr.length && pointInRing(sp, scr[0]) && !scr.slice(1).some((h) => pointInRing(sp, h))) return 0;
       // grosor visible: tocar el trazo cuenta desde su borde
-      const half = ((shape.style.strokeWidth || 0) * units.mmToPx) / 2;
+      const half = strokeOn ? ((st.strokeWidth || 0) * units.mmToPx) / 2 : 0;
       return Math.max(0, best - half);
     }
   }
 }
 
 /** Forma de primer nivel más cercana bajo el punto, priorizando la de más arriba. */
-export function pickShape(doc, sp, view, units, tol = 8, { includeLocked = false } = {}) {
+export function pickShape(doc, sp, view, units, tol = HIT_TOL.pen, { includeLocked = false } = {}) {
   const all = allTopShapes(doc, { unlockedOnly: !includeLocked });
   let best = null;
   for (let i = all.length - 1; i >= 0; i--) {
@@ -78,7 +91,7 @@ export function pickShape(doc, sp, view, units, tol = 8, { includeLocked = false
     const d = shapeDistance(shape, sp, view, units);
     if (d > tol) continue;
     // la de más arriba gana salvo que otra esté claramente más cerca
-    if (!best || d < best.d - 3) best = { shape, layer, d };
+    if (!best || d < best.d - 1) best = { shape, layer, d };
     if (d === 0 && !best) break;
   }
   return best;
