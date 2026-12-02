@@ -386,17 +386,19 @@ body {
 }
 
 .sw-row {
-  display: flex;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, 22px);
+  gap: 3px;
 }
 
 #toolbar .sw-mini {
-  width: 16px;
-  height: 18px;
-  border-radius: 4px;
-  font-size: 11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  font-size: 15px;
   line-height: 1;
-  color: #cdbda6;
+  padding: 0;
+  color: #e7dccb;
 }
 
 #toolbar .sw-mini.sw-grad {
