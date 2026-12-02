@@ -561,7 +561,7 @@ export class Editor {
     if (!d) {
       // hover del lápiz o del ratón: cursor de snapping y línea elástica
       if (e.pointerType === 'touch') return;
-      if (DRAW_TOOLS.has(this.tool) || this.tool === 'node') this.updateHover(sp, e.altKey);
+      if (DRAW_TOOLS.has(this.tool) || this.tool === 'node') this.updateHover(sp, e.altKey, e.shiftKey);
       else if (this.tool === 'smooth' || this.tool === 'deform') {
         this.hover = { sp, wp: this.view.toWorld(...sp), brush: true };
         this.changed();
@@ -723,10 +723,12 @@ export class Editor {
     // el mapa, y entonces Ctrl/Alt hacen zoom). El trackpad desplaza con dos
     // dedos y hace zoom con el pellizco (llega con Ctrl).
     // Ctrl + rueda = desplaza a izquierda/derecha; Alt + rueda = zoom
-    const pinch = e.deltaMode === 0 && ((typeof e.wheelDeltaY === 'number' && e.wheelDeltaY !== 0 && e.wheelDeltaY % 120 !== 0) || (!e.wheelDeltaY && !Number.isInteger(e.deltaY) && Math.abs(e.deltaY) < 10));
+    // pellizco de trackpad: llega con Ctrl y deltaY pequeño y fraccionario; la rueda del ratón da pasos grandes
+    const pinch = e.deltaMode === 0 && !e.deltaX && !Number.isInteger(e.deltaY) && Math.abs(e.deltaY) < 10;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !pinch) {
       const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
       this.view.panBy(-(d || e.deltaX), 0);
+      this.changed?.();
       return;
     }
     const zoomy = e.ctrlKey || e.metaKey || e.altKey || (this.settings.wheelMode !== 'pan' && !this.isTrackpadWheel(e));
@@ -1864,7 +1866,11 @@ export class Editor {
   penDown(e, sp, wp) {
     const layer = this.ensureDrawableLayer();
     if (!layer) return;
-    const { point, snap } = this.snapPoint(wp);
+    let { point, snap } = this.snapPoint(wp);
+    if (e.shiftKey && this.draft?.nodes.length) {
+      point = this.lockAngle(point);
+      snap = null;
+    }
     // doble toque del lápiz en el mismo lugar = terminar
     const now = performance.now();
     if (this.draft && this.lastTap && now - this.lastTap.t < 380 && Math.hypot(sp[0] - this.lastTap.sp[0], sp[1] - this.lastTap.sp[1]) < 14) {
@@ -1972,9 +1978,20 @@ export class Editor {
     if (pts.length > 1500) pts.splice(0, pts.length - 1500);
   }
 
-  updateHover(sp, alt = false) {
+  /** Mayús al dibujar con la pluma: el tramo nuevo se fija a múltiplos de 45° (0°, 45°, 90°…) respecto del último nodo. */
+  lockAngle(point) {
+    const last = this.draft?.nodes[this.draft.nodes.length - 1];
+    if (!last) return point;
+    return constrain([last.x, last.y], point, 'line');
+  }
+
+  updateHover(sp, alt = false, shift = false) {
     const wp = this.view.toWorld(...sp);
-    const { point, snap } = this.snapPoint(wp);
+    let { point, snap } = this.snapPoint(wp);
+    if (shift && ['pen', 'polygon'].includes(this.tool) && this.draft?.nodes.length) {
+      point = this.lockAngle(point);
+      snap = null;
+    }
     let tracePreview = null;
     if (this.settings.trace && this.draft && this.draft.snaps.length) {
       const prev = this.draft.snaps[this.draft.snaps.length - 1];
