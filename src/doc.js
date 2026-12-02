@@ -256,6 +256,23 @@ export function moveLayer(doc, id, delta) {
   return { ...doc, layers };
 }
 
+/**
+ * Pone la capa `id` justo encima (`above`, más adelante en el orden de
+ * dibujo) o justo debajo de la capa `refId`. La lista de capas se muestra de
+ * arriba hacia abajo, al revés del arreglo.
+ */
+export function moveLayerNextTo(doc, id, refId, above) {
+  if (id === refId) return doc;
+  const layers = doc.layers.slice();
+  const i = layers.findIndex((l) => l.id === id);
+  if (i < 0 || !layers.some((l) => l.id === refId)) return doc;
+  const [l] = layers.splice(i, 1);
+  const j = layers.findIndex((x) => x.id === refId);
+  layers.splice(above ? j + 1 : j, 0, l);
+  if (layers.every((x, k) => x === doc.layers[k])) return doc;
+  return { ...doc, layers };
+}
+
 export function duplicateLayer(doc, id) {
   const l = findLayer(doc, id);
   if (!l) return doc;

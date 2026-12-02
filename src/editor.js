@@ -2652,6 +2652,12 @@ export class Editor {
       e.preventDefault();
       return;
     }
+    // Mayús+V: selección con lazo
+    if (key === 'v' && e.shiftKey) {
+      this.setTool('lasso');
+      e.preventDefault();
+      return;
+    }
     if (e.shiftKey) return;
     if (key === 'k') {
       this.settings.trace = !this.settings.trace;
