@@ -46,6 +46,7 @@ export const TAB_ICONS = {
   style: s('<circle cx="12" cy="12" r="9"/><circle cx="8" cy="9.5" r="1.3"/><circle cx="12" cy="7" r="1.3"/><circle cx="16" cy="9.5" r="1.3"/><path d="M12 21c-1.4 0-2-1-2-2s.8-2 2-2h1.5c2 0 3.5-1.3 3.5-3"/>'),
   geology: s('<path d="M3 5h18M3 19h18"/><path d="M3 10c3-1.4 5.5.9 9 0s6-2.3 9-.9"/><path d="M3 14.5c3-1.4 5.5.9 9 0s6-2.3 9-.9"/><path d="M14.5 3 9.5 21"/>'),
   labels: s('<path d="M3 12V4.5A1.5 1.5 0 0 1 4.5 3H12l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.4"/>'),
+  image: s('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M12 8v8" /><path d="M12 8a4 4 0 0 1 0 8z" fill="currentColor"/>'),
   relief: s('<path d="M2.5 20 9 8.5l4 6.5 2.8-4L21.5 20z"/><path d="M7.4 11.3 9 12.4l1.6-1.1"/>'),
   arrange: s('<rect x="3.5" y="3.5" width="11" height="11" rx="1.5"/><rect x="9.5" y="9.5" width="11" height="11" rx="1.5" fill="currentColor" fill-opacity=".22"/>'),
   attrs: s('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 15h18M9.5 4v16"/>'),

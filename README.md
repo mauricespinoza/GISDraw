@@ -65,6 +65,7 @@ node test/imageexport.test.mjs # exportar imagen: TIFF, dpi en PNG/JPEG y límit
 node test/smoothtopo.test.mjs # suavizado por arcos: nodos compartidos, sin perder el cierre
 node test/project.test.mjs   # proyecto .gisdrawer autocontenido (imágenes incrustadas)
 node test/transform.test.mjs # Transformar (mover/rotar/escalar exactos) y lectura de coordenadas
+node test/imageadjust.test.mjs # ajustes de imagen de rasters: brillo, contraste, Auto, histograma
 node test/sw.test.mjs        # todo módulo está en el precache offline
 ```
 
