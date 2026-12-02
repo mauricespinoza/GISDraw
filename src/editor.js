@@ -2700,21 +2700,29 @@ export class Editor {
       const l = layerOfShape(this.doc, id);
       if (l) haloLayers.set(l.id, l);
     }
-    const est = this.est();
     for (const l of haloLayers.values()) {
       if (!l.visible) continue;
       const col = layerColor(this.doc, l.id);
       let n = 0;
+      // el halo sigue la forma visible de cada objeto, sin margen: el trazo con su
+      // mismo grosor, el relleno por su borde, el texto por su caja real (girada) y
+      // el punto por su círculo; lo que no se ve (sin trazo ni relleno) no se marca
       const halo = (s) => {
         if (s.type === 'group' || s.visible === false || ++n > 4000) return;
-        if (s.type === 'path') out.push(`<path d="${shapeD(s, P)}" fill="none" stroke="${col}" stroke-opacity="0.35" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`);
-        else {
-          const b = shapeBBox(s, est);
-          const [x0, y0] = P(b.x, b.y + b.h);
-          const [x1, y1] = P(b.x + b.w, b.y);
-          const w = Math.max(6, x1 - x0);
-          const hh = Math.max(6, y1 - y0);
-          out.push(`<rect x="${r2((x0 + x1) / 2 - w / 2)}" y="${r2((y0 + y1) / 2 - hh / 2)}" width="${r2(w)}" height="${r2(hh)}" rx="3" fill="none" stroke="${col}" stroke-opacity="0.35" stroke-width="2"/>`);
+        const st = s.style || {};
+        if (s.type === 'path') {
+          const strokeOn = !!st.stroke && st.stroke !== 'none' && (st.strokeWidth || 0) > 0 && (st.strokeOpacity ?? 1) > 0.02;
+          const filled = s.closed && ((st.fill && st.fill !== 'none' && (st.fillOpacity ?? 1) > 0.02) || (st.pattern && st.pattern !== 'none'));
+          if (!strokeOn && !filled) return;
+          const w = Math.max(1, strokeOn ? st.strokeWidth * units.mmToPx : 1);
+          out.push(`<path d="${shapeD(s, P)}" fill="none" stroke="${col}" stroke-opacity="0.45" stroke-width="${r2(w)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+        } else if (s.type === 'text') {
+          const f = this.textFrame(s);
+          out.push(`<polygon points="${f.corners.map((q) => `${r2(q[0])},${r2(q[1])}`).join(' ')}" fill="none" stroke="${col}" stroke-opacity="0.45" stroke-width="1"/>`);
+        } else if (s.type === 'point') {
+          const [cx, cy] = P(s.x, s.y);
+          const r = Math.max(0.5, ((st.pointSize || 2.5) * units.mmToPx) / 2);
+          out.push(`<circle cx="${r2(cx)}" cy="${r2(cy)}" r="${r2(r)}" fill="none" stroke="${col}" stroke-opacity="0.45" stroke-width="1"/>`);
         }
       };
       walkShapes(l.items, halo);
