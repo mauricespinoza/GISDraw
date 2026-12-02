@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v78';
+export const APP_VERSION = 'v79';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v79', 'Cortar o copiar texto de un cuadro de texto y pegarlo en el dibujo: Ctrl+V con texto suelto crea un texto nuevo en el centro de la vista (con saltos de línea y el estilo de texto actual). Antes no hacía nada o pegaba objetos copiados antes'],
   ['v78', 'Marco de selección preciso: solo elige lo que su geometría real toca (el trazo, el texto medido con su fuente, el punto, o el marco dentro de un relleno). Antes usaba cajas estimadas: los textos se medían ~10 % más anchos y una línea diagonal se elegía con solo tocar su caja, así que se colaban objetos vecinos'],
   ['v77', 'El halo de color que marca la capa de lo seleccionado se ajusta al mínimo: sigue cada objeto sin margen (la línea con su mismo grosor, el polígono por su borde, el texto por su caja real y girada, el punto por su círculo) y no marca lo invisible'],
   ['v76', 'Pestaña Imagen: deslizador de transparencia de la imagen. Selección más precisa: un objeto solo se elige tocando lo que se ve (trazo y relleno visibles) con un margen mínimo (2 px ratón, 3 px lápiz, 6 px dedo); un trazo sin color ya no ensancha el área y las formas invisibles no se eligen tocando (sí con marco o lazo)'],
