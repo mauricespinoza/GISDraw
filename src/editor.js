@@ -415,6 +415,87 @@ export class Editor {
     return point;
   }
 
+  /**
+   * Puntos clave de una forma para las guías al mover: los extremos y el
+   * centro de su caja (3 × 3) y, en líneas abiertas, sus dos extremos y el
+   * punto medio a lo largo del trazo.
+   */
+  keyPoints(shape, est) {
+    const out = [];
+    const b = shapeBBox(shape, est);
+    if (b) for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) out.push([b.x + b.w * fx, b.y + b.h * fy]);
+    if (shape.type === 'path' && !shape.closed && shape.nodes.length >= 2) {
+      const pts = flattenNodes(shape.nodes, false, this.view.mpp * 0.5);
+      out.push(pts[0], pts[pts.length - 1]);
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      let acc = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        if (acc + l >= len / 2 && l > 0) {
+          const t = (len / 2 - acc) / l;
+          out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]);
+          break;
+        }
+        acc += l;
+      }
+    } else if (shape.type === 'point' || shape.type === 'text') out.push([shape.x, shape.y]);
+    return out;
+  }
+
+  /**
+   * Guías inteligentes al mover: los extremos y el medio de lo que se arrastra
+   * (su caja y, si es una línea, sus extremos y su punto medio) se enganchan a
+   * la misma x o y de los extremos y medios de los demás objetos a la vista.
+   * Devuelve el desplazamiento corregido y deja las guías en `this.guides`.
+   */
+  moveGuides(d, dx, dy, { lockX = false, lockY = false } = {}) {
+    this.guides = null;
+    if (this.settings.guides === false || !d.shapes.length) return [dx, dy];
+    const est = this.est();
+    if (!d.guideCache || d.guideCache.base !== d.base) {
+      const moving = new Set(d.shapes.map((s) => s.id));
+      const ext = this.view.extent(40);
+      const targets = [];
+      for (const { shape: s } of allTopShapes(d.base)) {
+        if (moving.has(s.id)) continue;
+        const b = shapeBBox(s, est);
+        if (!b || b.x > ext.maxX || b.x + b.w < ext.minX || b.y > ext.maxY || b.y + b.h < ext.minY) continue;
+        targets.push(...this.keyPoints(s, est));
+      }
+      const src = [];
+      const box = unionBBox(d.shapes.map((s) => shapeBBox(s, est)));
+      if (box) for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) src.push([box.x + box.w * fx, box.y + box.h * fy]);
+      for (const s of d.shapes.slice(0, 50)) src.push(...this.keyPoints(s, est));
+      d.guideCache = { base: d.base, targets, src };
+    }
+    const { targets, src } = d.guideCache;
+    if (!targets.length) return [dx, dy];
+    const tol = GUIDE_PX * this.view.mpp;
+    const best = (k, off) => {
+      let out = null;
+      for (const p of src) {
+        const v = p[k] + off;
+        for (const t of targets) {
+          const dd = Math.abs(t[k] - v);
+          if (dd > tol) continue;
+          const along = Math.abs(t[1 - k] - (p[1 - k] + (k === 0 ? dy : dx)));
+          if (!out || dd < out.d - 1e-9 || (Math.abs(dd - out.d) < 1e-9 && along < out.along)) out = { d: dd, along, t, p, shift: t[k] - v };
+        }
+      }
+      return out;
+    };
+    const gx = lockX ? null : best(0, dx);
+    const gy = lockY ? null : best(1, dy);
+    if (gx) dx += gx.shift;
+    if (gy) dy += gy.shift;
+    if (!gx && !gy) return [dx, dy];
+    this.guides = [];
+    if (gx) this.guides.push({ axis: 'x', value: gx.t[0], from: gx.t, to: [gx.p[0] + dx, gx.p[1] + dy] });
+    if (gy) this.guides.push({ axis: 'y', value: gy.t[1], from: gy.t, to: [gy.p[0] + dx, gy.p[1] + dy] });
+    return [dx, dy];
+  }
+
   /* ---------------------------------------------------------------- entrada */
 
   bind() {
@@ -894,6 +975,7 @@ export class Editor {
         }
         if (Math.hypot(sp[0] - d.sp0[0], sp[1] - d.sp0[1]) > 3) d.moved = true;
         if (!d.moved) return;
+        [dx, dy] = this.moveGuides(d, dx, dy, { lockX: e.shiftKey && dx === 0, lockY: e.shiftKey && dy === 0 });
         const map = new Map(d.shapes.map((s) => [s.id, translateShape(s, dx, dy)]));
         this.history.preview(replaceShapes(d.base, map));
         return;
@@ -2838,6 +2920,10 @@ export class Editor {
         out.push(`<line x1="${r2(a[0])}" y1="${r2(a[1])}" x2="${r2(b[0])}" y2="${r2(b[1])}" stroke="#ec4899" stroke-width="1" stroke-dasharray="5 4" stroke-opacity="0.75"/>`);
         const [fx, fy] = P(g.from[0], g.from[1]);
         out.push(`<circle cx="${r2(fx)}" cy="${r2(fy)}" r="4" fill="none" stroke="#ec4899" stroke-width="1.5"/>`);
+        if (this.drag?.mode === 'move' && g.to) {
+          const [tx, ty] = P(g.to[0], g.to[1]);
+          out.push(`<circle cx="${r2(tx)}" cy="${r2(ty)}" r="3" fill="#ec4899"/>`);
+        }
       }
     }
 
