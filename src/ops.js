@@ -325,15 +325,48 @@ export const SAME_CRITERIA = {
   style: 'Mismo estilo completo',
   type: 'Mismo tipo de objeto',
   opacity: 'Misma opacidad',
+  pattern: 'Misma trama (litología)',
+  ornament: 'Mismo ornamento de línea (falla, contacto…)',
+  pointShape: 'Mismo símbolo de punto',
+  fontFamily: 'Texto: misma tipografía',
+  fontSize: 'Texto: mismo tamaño',
+  font: 'Texto: misma fuente (tipografía, tamaño y estilo)',
+  textColor: 'Texto: mismo color',
+  textContent: 'Texto: mismo contenido',
+  name: 'Mismo nombre',
   attr: 'Mismo valor de atributo…',
   layer: 'Todo en la misma capa',
 };
 
 const norm = (c) => String(c || 'none').toLowerCase();
+const fam = (f) => String(f || '').toLowerCase().replace(/["']/g, '').replace(/\s*,\s*/g, ',').trim();
 
+/** Criterios que solo tienen sentido entre textos. */
+export const TEXT_CRITERIA = new Set(['fontFamily', 'fontSize', 'font', 'textColor', 'textContent']);
+
+/** Clave de comparación; `null` = el criterio no aplica a este objeto (no coincide con nada). */
 function sameKey(shape, criterion, field) {
   const s = shape.style || {};
+  if (TEXT_CRITERIA.has(criterion) && shape.type !== 'text') return null;
   switch (criterion) {
+    case 'fontFamily':
+      return fam(shape.fontFamily);
+    case 'fontSize':
+      return String(Math.round((shape.fontSize || 0) * 100));
+    case 'font':
+      return `${fam(shape.fontFamily)}|${Math.round((shape.fontSize || 0) * 100)}|${shape.fontWeight || 400}|${!!shape.italic}`;
+    case 'textColor':
+      return `${norm(s.fill)}|${s.fillOpacity ?? 1}`;
+    case 'textContent':
+      return String(shape.text ?? '').trim();
+    case 'pattern':
+      return !s.pattern || s.pattern === 'none' ? null : `${s.pattern}|${norm(s.patternColor)}`;
+    case 'ornament':
+      return !s.ornament || s.ornament === 'none' ? null : String(s.ornament);
+    case 'pointShape':
+      return shape.type === 'point' ? `${s.pointShape || 'circle'}|${s.pointSize ?? 2.5}` : null;
+    case 'name':
+      return shape.name ? String(shape.name) : null;
     case 'fill':
       return s.fillType && s.fillType !== 'solid' ? `${s.fillType}:${JSON.stringify(s.gradient)}` : `${norm(s.fill)}|${s.fillOpacity}`;
     case 'stroke':
@@ -373,12 +406,46 @@ export function selectSame(doc, refIds, criterion, { scope = 'all', field = '' }
     );
   }
   const keys = new Set(refs.map((r) => sameKey(r.shape, criterion, field)));
+  keys.delete(null);
+  if (!keys.size) return new Set();
   const layers = new Set(refs.map((r) => r.layer.id));
   const out = new Set();
   for (const { layer, shape } of allTopShapes(doc, { unlockedOnly: true })) {
     if (scope === 'layer' && !layers.has(layer.id)) continue;
     if (keys.has(sameKey(shape, criterion, field))) out.add(shape.id);
   }
+  return out;
+}
+
+/** Tipos para «Seleccionar por tipo». */
+export const TYPE_KINDS = {
+  text: 'Todo el texto',
+  line: 'Todas las líneas',
+  polygon: 'Todos los polígonos',
+  point: 'Todos los puntos',
+  group: 'Todos los grupos',
+};
+
+const kindOf = (shape) => (shape.type === 'path' ? (shape.closed ? 'polygon' : 'line') : shape.type);
+
+/**
+ * Todo lo de un tipo en las capas visibles y desbloqueadas (`kind` = 'all' para todo).
+ * `layerId` limita a una capa.
+ */
+export function selectByType(doc, kind, { layerId = null } = {}) {
+  const out = new Set();
+  for (const { layer, shape } of allTopShapes(doc, { unlockedOnly: true })) {
+    if (layerId && layer.id !== layerId) continue;
+    if (kind === 'all' || kindOf(shape) === kind) out.add(shape.id);
+  }
+  return out;
+}
+
+/** Lo seleccionable (visible y desbloqueado) que NO está en la selección. */
+export function invertSelection(doc, selIds, { layerId = null } = {}) {
+  const sel = new Set(selIds);
+  const out = selectByType(doc, 'all', { layerId });
+  for (const id of sel) out.delete(id);
   return out;
 }
 

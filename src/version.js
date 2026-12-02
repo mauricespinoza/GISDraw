@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v73';
+export const APP_VERSION = 'v74';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v74', 'Menú «Selección ▾» junto a Geometría: seleccionar todo, invertir, por tipo (todo el texto, líneas, polígonos, puntos, grupos) y lo mismo que la selección por relleno, trazo, grosor, tipo de línea, opacidad, trama, ornamento, símbolo, tipografía, tamaño, fuente, color y contenido de texto; alcance todas las capas o solo una'],
   ['v73', 'Mayús+V activa el Lazo; en la lista de capas se quitaron las flechas subir/bajar (cada fila queda en una sola línea): las capas se reordenan arrastrándolas'],
   ['v72', 'Intercambiar relleno y trazo (Mayús+X) corregido: actúa objeto por objeto y con degradados; activar o quitar relleno/trazo recupera el último color; botones de color más grandes; botón de disquete junto a Archivo para guardar en el mismo archivo'],
   ['v71', 'Mayús al dibujar con la Pluma/Polígono fija el tramo a múltiplos de 45° (0°, 45°, 90°…); Ctrl + rueda desplaza a los lados de forma más fiable'],

@@ -6,10 +6,10 @@
  */
 
 import { UTM19S, formatDMS, parseDMS, makeUtm } from '../src/proj.js';
-import { makeNode, makePath, makeRectPath, makeEllipsePath, makePoint, flattenNodes, measure, ringArea, splitNodes, scaleShape, rotateShape, shapeBBox } from '../src/vector.js';
+import { makeNode, makePath, makeRectPath, makeEllipsePath, makePoint, makeText, flattenNodes, measure, ringArea, splitNodes, scaleShape, rotateShape, shapeBBox } from '../src/vector.js';
 import { defaultStyle, pathToSvg, dashArray } from '../src/style.js';
 import { newDocument, addShapes, History, makeVectorLayer, addLayer, removeShapes } from '../src/doc.js';
-import { align, arrange, distribute, group, ungroup, selectSame, selectByAttribute, pasteShapes, copyShapes, joinPaths, splitPath, setShapeFlag, resetShapeFlag } from '../src/ops.js';
+import { align, arrange, distribute, group, ungroup, selectSame, selectByType, invertSelection, selectByAttribute, pasteShapes, copyShapes, joinPaths, splitPath, setShapeFlag, resetShapeFlag } from '../src/ops.js';
 import { niceFontSize } from '../src/editor.js';
 import { polylabel, labelText } from '../src/labels.js';
 import { hillshade, compose, paletteLUT, elevationRange } from '../src/raster/hillshade.js';
@@ -120,6 +120,24 @@ const near = (a, b, tol, msg) => ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≠ ${
 
   const same = selectSame(doc, new Set([a.id]), 'fill');
   ok(same.size === 2 && same.has(c.id), 'seleccionar mismo relleno');
+
+  {
+    const t1 = makeText(0, 0, 'A', null, 10);
+    const t2 = { ...makeText(5, 5, 'B', null, 10), fontFamily: 'Georgia, serif' };
+    const t3 = { ...makeText(9, 9, 'A', null, 14), fontFamily: 'helvetica,arial,sans-serif' };
+    const dt = addShapes(doc, L, [t1, t2, t3]);
+    ok(selectByType(dt, 'text').size === 3, 'todo el texto');
+    ok(selectByType(dt, 'text').has(t1.id) && !selectByType(dt, 'text').has(a.id), 'por tipo no mezcla');
+    const fam = selectSame(dt, new Set([t1.id]), 'fontFamily');
+    ok(fam.size === 2 && fam.has(t3.id), 'misma tipografía (normalizada)');
+    const size = selectSame(dt, new Set([t1.id]), 'fontSize');
+    ok(size.size === 2 && size.has(t2.id), 'mismo tamaño de texto');
+    ok(selectSame(dt, new Set([t1.id]), 'font').size === 1, 'misma fuente completa');
+    ok(selectSame(dt, new Set([t1.id]), 'textContent').size === 2, 'mismo contenido');
+    ok(selectSame(dt, new Set([a.id]), 'fontSize').size === 0, 'criterio de texto sin texto de referencia');
+    const inv = invertSelection(dt, new Set([t1.id]));
+    ok(inv.size === selectByType(dt, 'all').size - 1 && !inv.has(t1.id), 'invertir selección');
+  }
   const byAttr = selectByAttribute(doc, L, 'edad', '>', '50');
   ok(byAttr.size === 2, 'seleccionar por atributo numérico');
   ok(selectByAttribute(doc, L, 'unidad', 'contiene', 'q').size === 1, 'contiene, sin mayúsculas');
