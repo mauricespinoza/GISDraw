@@ -978,6 +978,32 @@ export class Panels {
     };
     const current = () => normalizeAdjust(findLayer(this.doc, id)?.settings.adjust);
 
+    // transparencia de la capa (0 % = opaca): es la misma opacidad de la pestaña Capas
+    const withOpacity = (t) => updateLayer(this.doc, id, (l) => ({ ...l, opacity: Math.round(100 - t) / 100 }));
+    const [opR, opV] = slider({
+      min: 0,
+      max: 100,
+      step: 1,
+      value: Math.round(100 - (layer.opacity ?? 1) * 100),
+      fmt: (v) => `${v}%`,
+      oninput: (v) => {
+        if (!this.adjDrag) {
+          app.history.begin();
+          this.adjDrag = true;
+        }
+        app.history.preview(withOpacity(v));
+      },
+      onchange: (v) => {
+        if (this.adjDrag) {
+          app.history.preview(withOpacity(v));
+          this.adjDrag = false;
+          app.history.end();
+        } else app.history.commit(withOpacity(v));
+      },
+    });
+    if ((layer.opacity ?? 1) < 1) opV.classList.add('changed');
+    opR.addEventListener('dblclick', () => app.history.commit(withOpacity(0)));
+
     const hist = h('div', { class: 'img-hist' });
     this.imageHist = { el: hist, id };
     this.drawImageHist();
@@ -1015,6 +1041,7 @@ export class Panels {
         h('button', { class: 'btn', type: 'button', disabled: !changed, onclick: () => app.history.commit(withAdj(null)) }, 'Reset'),
       ),
       hist,
+      row('Transparencia', opR, opV),
     );
     head.querySelector('.grid-btns').firstChild.title = 'Niveles, exposición y balance de blancos automáticos';
 
@@ -1055,7 +1082,7 @@ export class Panels {
       head,
       presets,
       ...sliders,
-      sec('', h('p', { class: 'hint' }, 'Los ajustes no destruyen el original: se guardan en el proyecto con la capa y se aplican en pantalla, en el layout y al exportar. Doble toque en un deslizador lo devuelve a 0. La opacidad y el modo de fusión de la capa están en la pestaña Capas.')),
+      sec('', h('p', { class: 'hint' }, 'Los ajustes no destruyen el original: se guardan en el proyecto con la capa y se aplican en pantalla, en el layout y al exportar. Doble toque en un deslizador lo devuelve a 0. La transparencia es la opacidad de la capa (también en la pestaña Capas, junto al modo de fusión).')),
     ];
   }
 
