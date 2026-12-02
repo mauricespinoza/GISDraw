@@ -1,5 +1,5 @@
 /**
- * Paneles laterales: Capas, Estilo, Geología, Etiquetas, Relieve, Organizar,
+ * Paneles laterales: Capas, Estilo, Geología, Etiquetas, Imagen, Relieve, Organizar,
  * Atributos, Georreferenciación y Layout.
  *
  * Cada panel se reconstruye entero cuando cambia algo que muestra (selección,
@@ -16,6 +16,8 @@ import { PATTERNS, PATTERN_GROUPS, patternPreview } from '../patterns.js';
 import { BASEMAPS } from '../raster/basemap.js';
 import { DEM_SOURCES, OPENTOPO_TYPES } from '../raster/dem.js';
 import { PALETTES, defaultHillshadeSettings, paletteLUT } from '../raster/hillshade.js';
+import { imageRect } from '../raster/rasterView.js';
+import { ADJUSTMENTS, PRESETS, adjustedHistogram, autoAdjustFor, comparing, isIdentity, normalizeAdjust, setCompare } from '../raster/imageAdjust.js';
 import { SAME_CRITERIA, align, arrange, distribute, group, moveToLayer, selectByAttribute, selectSame, reflectShapes, ungroup } from '../ops.js';
 import { measure, shapeBBox, unionBBox, walkShapes } from '../vector.js';
 import { LABEL_SEPARATORS, labelText } from '../labels.js';
@@ -39,6 +41,7 @@ export const TABS = {
   style: 'Estilo',
   geology: 'Geología',
   labels: 'Etiquetas',
+  image: 'Imagen',
   relief: 'Relieve',
   arrange: 'Organizar',
   attrs: 'Atributos',
@@ -128,6 +131,7 @@ export class Panels {
       style: () => this.stylePanel(),
       geology: () => this.geologyPanel(),
       labels: () => this.labelsPanel(),
+      image: () => this.imagePanel(),
       relief: () => this.reliefPanel(),
       arrange: () => this.arrangePanel(),
       attrs: () => this.attrsPanel(),
@@ -336,7 +340,7 @@ export class Panels {
           if (l.kind === 'vector') app.history.silent({ ...this.doc, activeLayerId: l.id });
           else if (l.kind === 'hillshade') {
             this.reliefLayerId = l.id;
-          }
+          } else if (l.kind === 'image') this.imageLayerId = l.id;
           if (this.expanded.has(l.id)) this.expanded.delete(l.id);
           else this.expanded.add(l.id);
           this.render();
@@ -400,7 +404,15 @@ export class Panels {
           }),
         );
       }
-      if (l.kind === 'image') actions.append(btn('Zoom a imagen', () => app.zoomToImage(l)));
+      if (l.kind === 'image') {
+        actions.append(
+          btn('Zoom a imagen', () => app.zoomToImage(l)),
+          btn('Ajustes de imagen', () => {
+            this.imageLayerId = l.id;
+            this.show('image');
+          }),
+        );
+      }
       actions.append(
         btn('Duplicar', () => app.history.commit(duplicateLayer(this.doc, l.id))),
         btn('Eliminar', async () => {
@@ -911,6 +923,159 @@ export class Panels {
         h('p', { class: 'hint' }, 'Puntos: arriba a la derecha. Líneas: sobre el tramo más recto, siempre legibles de izquierda a derecha. Polígonos: en el punto interior más alejado del borde.'),
       ),
     ];
+  }
+
+  /* ================================================================ IMAGEN */
+
+  /**
+   * Ajustes de imagen de una capa raster (como el panel «Imagen» de GeoPhoto):
+   * exposición, brillo, contraste, luces/sombras, color y detalle, con Auto,
+   * preajustes, histograma y «Original» (mantener pulsado para comparar).
+   * Se aplica a la imagen seleccionada en el lienzo o a la elegida aquí.
+   * Cada gesto sobre un deslizador es UN deshacer.
+   */
+  imagePanel() {
+    const app = this.app;
+    const images = this.doc.layers.filter((l) => l.kind === 'image');
+    this.imageHist = null;
+    if (!images.length) {
+      return sec(
+        'Ajustes de imagen',
+        h('p', { class: 'hint' }, 'Importa o pega una imagen (foto, ortofoto, satelital, mapa escaneado, GeoTIFF RGB) para ajustar aquí su exposición, brillo, contraste, color y nitidez. Los ajustes no modifican el archivo original.'),
+      );
+    }
+    const sel = app.editor.imageSel;
+    const layer = images.find((l) => l.id === sel) || images.find((l) => l.id === this.imageLayerId) || images[images.length - 1];
+    this.imageLayerId = layer.id;
+    const id = layer.id;
+    const src = imageRect(layer, { original: true })?.bitmap;
+    const adj = normalizeAdjust(layer.settings.adjust);
+    const changed = ADJUSTMENTS.filter((a) => adj[a.id]).length;
+
+    const withAdj = (a) => {
+      const n = normalizeAdjust(a);
+      return updateLayer(this.doc, id, (l) => {
+        const settings = { ...l.settings };
+        if (isIdentity(n)) delete settings.adjust;
+        else settings.adjust = n;
+        return { ...l, settings };
+      });
+    };
+    // gesto continuo (deslizador): begin + preview… + end = un solo paso en el historial
+    const live = (a) => {
+      if (!this.adjDrag) {
+        app.history.begin();
+        this.adjDrag = true;
+      }
+      app.history.preview(withAdj(a));
+    };
+    const done = (a) => {
+      if (this.adjDrag) {
+        app.history.preview(withAdj(a));
+        this.adjDrag = false;
+        app.history.end();
+      } else app.history.commit(withAdj(a));
+    };
+    const current = () => normalizeAdjust(findLayer(this.doc, id)?.settings.adjust);
+
+    const hist = h('div', { class: 'img-hist' });
+    this.imageHist = { el: hist, id };
+    this.drawImageHist();
+
+    const compare = h('button', { class: `btn${comparing(id) ? ' primary' : ''}`, type: 'button', disabled: !changed, title: 'Mantén pulsado para ver la imagen original' }, 'Original');
+    const stopCompare = () => {
+      compare.classList.remove('primary');
+      setCompare(null);
+    };
+    compare.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      compare.classList.add('primary');
+      setCompare(id);
+    });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) compare.addEventListener(ev, stopCompare);
+
+    const head = sec(
+      'Ajustes de imagen',
+      images.length > 1
+        ? row('Capa', select(Object.fromEntries(images.map((l) => [l.id, l.name])), id, (v) => {
+            this.imageLayerId = v;
+            if (app.editor.imageSel && app.editor.imageSel !== v) {
+              app.editor.imageSel = null;
+              app.editor.changed();
+            }
+            this.render();
+          }))
+        : h('p', { class: 'hint' }, layer.name),
+      src ? null : h('p', { class: 'hint' }, 'El archivo de esta imagen no está cargado en este equipo.'),
+      h(
+        'div',
+        { class: 'grid-btns' },
+        btn('Auto', () => src && app.history.commit(withAdj(autoAdjustFor(src))), 'primary'),
+        compare,
+        h('button', { class: 'btn', type: 'button', disabled: !changed, onclick: () => app.history.commit(withAdj(null)) }, 'Reset'),
+      ),
+      hist,
+    );
+    head.querySelector('.grid-btns').firstChild.title = 'Niveles, exposición y balance de blancos automáticos';
+
+    const presets = sec(
+      'Preajustes',
+      h('div', { class: 'grid-btns two' }, ...PRESETS.map((p) => btn(p.label, () => app.history.commit(withAdj(p.adjust))))),
+    );
+
+    const groups = new Map();
+    for (const a of ADJUSTMENTS) {
+      if (!groups.has(a.group)) groups.set(a.group, []);
+      groups.get(a.group).push(a);
+    }
+    const sliders = [...groups].map(([group, items]) =>
+      sec(
+        group,
+        ...items.map((a) => {
+          const min = a.min ?? -100;
+          const fmt = (v) => `${v > 0 && min < 0 ? '+' : ''}${v}`;
+          const [r, val] = slider({
+            min,
+            max: 100,
+            step: 1,
+            value: adj[a.id],
+            fmt,
+            oninput: (v) => live({ ...current(), [a.id]: v }),
+            onchange: (v) => done({ ...current(), [a.id]: v }),
+          });
+          if (adj[a.id]) val.classList.add('changed');
+          // doble toque: vuelve a 0
+          r.addEventListener('dblclick', () => app.history.commit(withAdj({ ...current(), [a.id]: 0 })));
+          return row(a.label, r, val);
+        }),
+      ),
+    );
+
+    return [
+      head,
+      presets,
+      ...sliders,
+      sec('', h('p', { class: 'hint' }, 'Los ajustes no destruyen el original: se guardan en el proyecto con la capa y se aplican en pantalla, en el layout y al exportar. Doble toque en un deslizador lo devuelve a 0. La opacidad y el modo de fusión de la capa están en la pestaña Capas.')),
+    ];
+  }
+
+  /** Redibuja el histograma de la pestaña Imagen (sin reconstruir el panel: puede haber un deslizador en uso). */
+  drawImageHist() {
+    const hi = this.imageHist;
+    if (!hi || this.tab !== 'image') return;
+    const layer = findLayer(this.doc, hi.id);
+    const src = layer && imageRect(layer, { original: true })?.bitmap;
+    const bins = src ? adjustedHistogram(hi.id, src, layer.settings.adjust) : null;
+    let max = 0;
+    // se ignoran los extremos para que un recorte no aplaste el resto del gráfico
+    if (bins) for (let i = 2; i < 254; i++) max = Math.max(max, bins[i]);
+    if (!max) {
+      hi.el.innerHTML = '';
+      return;
+    }
+    let d = 'M0 64';
+    for (let i = 0; i < 256; i++) d += ` L${i} ${(64 - Math.min(1, bins[i] / max) * 62).toFixed(1)}`;
+    hi.el.innerHTML = `<svg viewBox="0 0 255 64" preserveAspectRatio="none"><path d="${d} L255 64 Z"/></svg>`;
   }
 
   /* =============================================================== RELIEVE */
