@@ -23,6 +23,7 @@ import { shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, c
 import { saveDoc, loadDoc, saveFile, loadFile, download, pickFiles, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
+import { onAdjustReady } from './raster/imageAdjust.js';
 import { lonLatToTransform, proj4Def } from './io/crs.js';
 import { selectionSvg } from './io/illustrator.js';
 import { assetMeta, packProject, referencedFiles, unpackFiles } from './io/project.js';
@@ -181,6 +182,11 @@ class App {
     this.raster.onRendered = () => {
       if (this.panels.tab === 'relief') this.panels.render();
     };
+    // ajustes de imagen: hay una versión ajustada (o un histograma) nuevo
+    onAdjustReady(() => {
+      this.renderer.request();
+      if (this.panels.tab === 'image') this.panels.drawImageHist();
+    });
     this.layout = new LayoutEditor(this);
     this.panels = new Panels(this);
     this.panels.onShow = (tab) => {
@@ -252,12 +258,12 @@ class App {
       this.lastTool = this.editor.tool;
       for (const b of this.toolbarEl.querySelectorAll('button[data-tool]')) b.classList.toggle('on', b.dataset.tool === this.editor.tool);
     }
-    const sig = `${[...this.editor.selection].join(',')}|${this.editor.tool}`;
+    const sig = `${[...this.editor.selection].join(',')}|${this.editor.tool}|${this.editor.imageSel || ''}`;
     if (sig !== this.lastSelSig) {
       this.lastSelSig = sig;
       // en celulares la barra de propiedades solo aparece con algo seleccionado
       document.getElementById('app').classList.toggle('has-sel', this.editor.selection.size > 0);
-      if (['layers', 'style', 'geology', 'attrs', 'arrange'].includes(this.panels.tab)) this.panels.render();
+      if (['layers', 'style', 'geology', 'attrs', 'arrange', 'image'].includes(this.panels.tab)) this.panels.render();
       this.renderPropbar();
     }
     this.updateSwatch();

@@ -12,17 +12,29 @@ import { drawBasemap } from './basemap.js';
 import { compose, elevationRange, hillshade, defaultHillshadeSettings } from './hillshade.js';
 import { fetchOpenTopography, gridSampler, lonLatBBox, sampleGrid, terrariumSampler, zoomForMpp } from './dem.js';
 import { toLonLat } from '../proj.js';
+import { adjustedFull, adjustedSource, forgetAdjusted, isIdentity } from './imageAdjust.js';
 
 import { isGisLayer, modeOf } from '../mode.js';
 
 export const demFiles = new Map(); // fileId -> grid (GeoTIFF/ASCII importados)
 export const imageFiles = new Map(); // fileId -> { bitmap, x0, y0, x1, y1 } (imagen alineada a UTM)
 /** Imagen de una capa con su posición efectiva: `settings.bounds` (movida/escalada en el layout) manda sobre la original. */
-export function imageRect(layer) {
+export function imageRect(layer, { original = false } = {}) {
   const img = imageFiles.get(layer.settings.fileId);
   if (!img) return null;
   const b = layer.settings.bounds;
-  return b ? { ...img, x0: b[0], y0: b[1], x1: b[2], y1: b[3] } : img;
+  const r = b ? { ...img, x0: b[0], y0: b[1], x1: b[2], y1: b[3] } : img;
+  // ajustes de imagen (pestaña Imagen): `bitmap` pasa a ser la imagen ajustada (o su vista previa mientras se calcula)
+  const adj = layer.settings.adjust;
+  if (original || isIdentity(adj)) return r;
+  return { ...r, bitmap: adjustedSource(layer.id, img.bitmap, adj), original: img.bitmap };
+}
+
+/** Como imageRect, pero espera la imagen ajustada a resolución completa (layout, exportaciones). */
+export async function imageRectFull(layer) {
+  const r = imageRect(layer, { original: true });
+  if (!r || isIdentity(layer.settings.adjust)) return r;
+  return { ...r, bitmap: await adjustedFull(layer.id, r.bitmap, layer.settings.adjust) };
 }
 
 const otCache = new Map(); // clave de extensión -> grid de OpenTopography
@@ -51,6 +63,7 @@ export class RasterView {
     const st = this.state.get(id);
     if (st?.abort) st.abort.abort();
     this.state.delete(id);
+    forgetAdjusted(id);
   }
 
   sizeCanvas(canvas, scale = window.devicePixelRatio || 1) {
