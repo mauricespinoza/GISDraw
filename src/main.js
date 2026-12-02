@@ -17,7 +17,7 @@ import { ALIGN_ICONS, ICONS } from './ui/icons.js';
 import { h, popSlider, popSliderOpen } from './ui/dom.js';
 import { askChoice, askConfirm, askForm, askText } from './ui/dialog.js';
 import { DASHES, defaultStyle } from './style.js';
-import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, transformShapes } from './ops.js';
+import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
 import { shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, pickFiles, getDocKey, putDocKey } from './io/store.js';
@@ -911,9 +911,25 @@ class App {
       geomMenu.replaceChildren(...this.geomMenuItems());
       geomMenu.hidden = false;
     };
+    const selMenu = $('menu-select');
+    $('btn-select').onclick = (e) => {
+      e.stopPropagation();
+      if (!selMenu.hidden) {
+        selMenu.hidden = true;
+        return;
+      }
+      menu.hidden = true;
+      geomMenu.hidden = true;
+      const r = e.currentTarget.getBoundingClientRect();
+      selMenu.style.left = `${r.left}px`;
+      selMenu.style.top = `${r.bottom + 4}px`;
+      selMenu.replaceChildren(...this.selectMenuItems());
+      selMenu.hidden = false;
+    };
     document.addEventListener('pointerdown', (e) => {
       if (!menu.hidden && !menu.contains(e.target) && e.target.id !== 'btn-file') menu.hidden = true;
       if (!geomMenu.hidden && !geomMenu.contains(e.target) && e.target.id !== 'btn-geom') geomMenu.hidden = true;
+      if (!selMenu.hidden && !selMenu.contains(e.target) && !e.target.closest?.('#btn-select')) selMenu.hidden = true;
     });
     this.viewport.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') return;
@@ -1552,6 +1568,64 @@ class App {
       h('div', { class: 'mh' }, 'Limpieza'),
       item('Simplificar: menos nodos, misma forma…', () => this.simplifyDialog(), g.lines.length + g.polys.length > 0, 'Selecciona líneas o polígonos'),
       item('Tidy: compartir nodos cercanos…', () => this.tidyDialog(), g.lines.length + g.polys.length > 0, 'Selecciona las líneas o polígonos que deben compartir nodos'),
+    ];
+  }
+
+  /**
+   * Menú «Selección»: todo, invertir, por tipo, y «lo mismo que la selección»
+   * por estilo o por texto. El alcance (todas las capas / solo la de la
+   * referencia) se cambia desde el mismo menú.
+   */
+  selectMenuItems() {
+    const ed = this.editor;
+    const doc = this.history.doc;
+    const scope = this.selectScope || 'all';
+    const sel = ed.selectedShapes();
+    const hasSel = sel.length > 0;
+    const hasText = sel.some((s) => s.type === 'text');
+    const close = () => (document.getElementById('menu-select').hidden = true);
+    const apply = (ids, what) => {
+      ed.setSelection(ids);
+      this.message(ids.size ? `${ids.size} objeto(s) seleccionado(s)${what ? ` — ${what}` : ''}` : `Nada coincide${what ? ` (${what})` : ''}`);
+    };
+    const item = (label, f, enabled = true, why = '', key = '') =>
+      h('button', {
+        disabled: !enabled,
+        title: enabled ? '' : why,
+        onclick: () => {
+          close();
+          Promise.resolve(f()).catch((err) => this.message(`Error: ${err.message}`, 6000));
+        },
+      }, h('span', {}, label), key ? h('kbd', {}, key) : null);
+    const layerId = scope === 'layer' ? doc.activeLayerId : null;
+    const same = (crit) => item(SAME_CRITERIA[crit].replace(/^Texto: /, ''), () => apply(selectSame(doc, ed.selection, crit, { scope }), SAME_CRITERIA[crit].toLowerCase()),
+      TEXT_CRITERIA.has(crit) ? hasText : hasSel, TEXT_CRITERIA.has(crit) ? 'Selecciona uno o más textos de referencia' : 'Selecciona primero un objeto de referencia');
+    const scopeBtn = h('button', {
+      title: 'Cambia dónde se busca: en todas las capas visibles o solo en la capa del objeto (o la capa activa)',
+      onclick: (e) => {
+        e.stopPropagation();
+        this.selectScope = scope === 'all' ? 'layer' : 'all';
+        document.getElementById('menu-select').replaceChildren(...this.selectMenuItems());
+      },
+    }, h('span', {}, `Alcance: ${scope === 'all' ? 'todas las capas visibles' : 'solo la capa del objeto / activa'}`), h('kbd', {}, '⇄'));
+    return [
+      scopeBtn,
+      h('div', { class: 'mh' }, 'General'),
+      item('Seleccionar todo', () => apply(selectByType(doc, 'all', { layerId }), scope === 'all' ? 'todas las capas' : 'capa activa')),
+      item('Todo en la capa activa', () => ed.selectAll(), true, '', 'Ctrl+A'),
+      item('Invertir selección', () => apply(invertSelection(doc, ed.selection, { layerId }), 'selección invertida')),
+      item('Deseleccionar', () => ed.setSelection([]), hasSel, 'No hay nada seleccionado'),
+      h('div', { class: 'mh' }, 'Por tipo'),
+      ...Object.entries(TYPE_KINDS).map(([k, label]) => item(label, () => apply(selectByType(doc, k, { layerId }), label.toLowerCase()))),
+      item('Mismo tipo que la selección', () => apply(selectSame(doc, ed.selection, 'type', { scope }), 'mismo tipo'), hasSel, 'Selecciona primero un objeto de referencia'),
+      h('div', { class: 'mh' }, 'Igual que la selección: estilo'),
+      ...['fill', 'stroke', 'fillstroke', 'strokeWidth', 'dash', 'opacity', 'pattern', 'ornament', 'pointShape', 'style'].map(same),
+      h('div', { class: 'mh' }, 'Igual que la selección: texto'),
+      ...['fontFamily', 'fontSize', 'font', 'textColor', 'textContent'].map(same),
+      h('div', { class: 'mh' }, 'Otros'),
+      same('name'),
+      item('Todo en la misma capa que la selección', () => apply(selectSame(doc, ed.selection, 'layer'), 'misma capa'), hasSel, 'Selecciona primero un objeto de referencia'),
+      item('Por atributo / valor de atributo…', () => this.showPanel('arrange'), true),
     ];
   }
 

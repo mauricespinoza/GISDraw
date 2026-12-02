@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v74';
+export const APP_VERSION = 'v75';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v75', 'Menú «Selección ▾» junto a Geometría: seleccionar todo, invertir, por tipo (todo el texto, líneas, polígonos, puntos, grupos) y lo mismo que la selección por relleno, trazo, grosor, tipo de línea, opacidad, trama, ornamento, símbolo, tipografía, tamaño, fuente, color y contenido de texto; alcance todas las capas o solo una'],
   ['v74', 'Nueva pestaña Imagen: al seleccionar un raster (imagen, ortofoto, satelital, mapa escaneado) se ajustan exposición, brillo, contraste, luces, sombras, blancos, negros, saturación, vivacidad, temperatura, matiz, claridad, nitidez y viñeta, con Auto, preajustes, histograma y «Original» para comparar; los ajustes no modifican el archivo y se aplican también en el layout y al exportar'],
   ['v73', 'Mayús+V activa el Lazo; en la lista de capas se quitaron las flechas subir/bajar (cada fila queda en una sola línea): las capas se reordenan arrastrándolas'],
   ['v72', 'Intercambiar relleno y trazo (Mayús+X) corregido: actúa objeto por objeto y con degradados; activar o quitar relleno/trazo recupera el último color; botones de color más grandes; botón de disquete junto a Archivo para guardar en el mismo archivo'],

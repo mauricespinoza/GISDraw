@@ -156,6 +156,15 @@ cliente y la clave de API (ver abajo). Con la sesión iniciada:
 - El permiso es `drive.file` (más el correo y el nombre para mostrar la
   cuenta): la app solo ve los archivos que ella crea o que eliges.
 
+### Selección (menú «Selección ▾», junto a Geometría)
+
+- **General**: seleccionar todo, todo en la capa activa (Ctrl+A), invertir selección, deseleccionar.
+- **Por tipo**: todo el texto, todas las líneas, todos los polígonos, todos los puntos, todos los grupos, o el mismo tipo que la selección.
+- **Igual que la selección — estilo**: mismo relleno, mismo trazo (color), relleno y trazo, grosor, tipo de línea, opacidad, trama (litología), ornamento de línea (falla, contacto…), símbolo de punto o estilo completo.
+- **Igual que la selección — texto**: misma tipografía, mismo tamaño, misma fuente (tipografía + tamaño + peso + itálica), mismo color o mismo contenido.
+- **Otros**: mismo nombre, todo en la misma capa, y acceso a la selección por atributo (panel Organizar).
+- **Alcance** (primera línea del menú, ⇄): todas las capas visibles o solo la capa del objeto / la activa. Nunca se seleccionan capas u objetos ocultos o bloqueados.
+
 ### Simplificar y Tidy (menú «Geometría ▾» → Limpieza, o clic secundario)
 
 - **Simplificar**: quita los nodos que no hacen falta sin perder la forma
