@@ -287,7 +287,7 @@ tramo con Supr, Supr, Supr. Elegir otro nodo reinicia la dirección.
 
 | Tecla | Herramienta |
 |---|---|
-| V | Selección (mover, escalar con 8 manejadores, girar; Alt+arrastre duplica; Mayús restringe) |
+| V | Selección (mover, escalar con 8 manejadores, girar; Alt+arrastre duplica, con Alt y Mayús pulsados en cualquier orden, antes o durante el arrastre; Mayús restringe) |
 | A | Nodos (mover nodos y manejadores Bézier, **doble clic en un nodo (PC) o doble toque (lápiz, dedo) cambia esquina ↔ curva**, también Alt+clic; doble clic sobre el trazo inserta un nodo) |
 | Q / Mayús+V | Lazo |
 | P | Pluma / línea (clic = vértice, arrastre = curva; **las manijas Bézier se ven mientras se dibuja** —las del último nodo más vivas— y el tramo elástico ya sale curvo) |

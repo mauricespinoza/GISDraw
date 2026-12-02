@@ -880,6 +880,12 @@ export class Editor {
         this.gradientMove(sp);
         return;
       case 'move': {
+        // Alt pulsado después de empezar a arrastrar (selección → Alt → Mayús, o cualquier
+        // orden): se duplica igual, desde los originales en su lugar
+        if (e.altKey && !d.dupOf && d.shapes.length) {
+          this.history.preview(d.base);
+          this.startDupDrag(d);
+        }
         let dx = wp[0] - d.start[0];
         let dy = wp[1] - d.start[1];
         if (e.shiftKey) {
@@ -1052,6 +1058,7 @@ export class Editor {
             return;
           }
           this.history.anchor = null;
+          if (d.deferToggle) return this.toggleSel(d.hitId);
           // clic sin arrastre sobre algo ya seleccionado y varios: quedarse solo con eso
           if (d.clickedSelected && !e.shiftKey && !this.addMode && this.selection.size > 1) this.setSelection([d.hitId]);
           return;
@@ -1411,23 +1418,21 @@ export class Editor {
       const already = this.selection.has(id);
       // Alt+arrastrar duplica (con Shift, en línea recta): Shift ahí no debe quitar la selección
       const dup = e.altKey && (already || !add);
-      if (add && !dup) this.toggleSel(id);
-      else if (!already) {
+      // Mayús+clic sobre algo ya seleccionado lo quita, pero recién al soltar sin arrastrar:
+      // así Mayús → clic → Alt (en cualquier orden) también arrastra y duplica
+      const deferToggle = add && !dup && already;
+      if (add && !dup) {
+        if (!already) this.toggleSel(id);
+      } else if (!already) {
         this.setSelection([id]);
         this.adoptStyle(hit.shape);
       }
       if (!this.selection.has(id)) return;
       const shapes = this.selectedShapes().filter((s) => !s.locked);
       this.history.begin();
-      this.drag = { mode: 'move', start: wp, sp0: sp, shapes, base: this.doc, moved: false, clickedSelected: already, hitId: id };
+      this.drag = { mode: 'move', start: wp, sp0: sp, shapes, base: this.doc, moved: false, clickedSelected: already, hitId: id, deferToggle };
       // Alt al arrastrar = duplicar, como en Illustrator
-      if (dup) {
-        const orig = [...this.selection];
-        this.duplicate(0, true);
-        this.drag.shapes = this.selectedShapes();
-        this.drag.base = this.doc;
-        this.drag.dupOf = orig;
-      }
+      if (dup) this.startDupDrag(this.drag);
       return;
     }
     const img = this.pickImage(wp);
@@ -2544,6 +2549,17 @@ export class Editor {
     this.setSelection([]);
     this.snapDirty = true;
     return true;
+  }
+
+  /* Convierte un arrastre de mover en "arrastrar una copia": duplica en su lugar las
+   * formas que se arrastran (vista previa, mismo paso de deshacer) y pasa a mover las copias. */
+  startDupDrag(d) {
+    const orig = [...this.selection];
+    this.selection = new Set(d.shapes.map((s) => s.id));
+    this.duplicate(0, true);
+    d.shapes = this.selectedShapes();
+    d.base = this.doc;
+    d.dupOf = orig;
   }
 
   duplicate(offsetPx = 10, silentPreview = false) {
