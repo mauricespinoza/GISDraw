@@ -287,7 +287,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
   doc.layers.forEach((l, i) => {
     if (!l.visible) return;
     if (l.kind === 'vector') {
-      const ctx = { P, mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: g.W, viewH: g.H, defs, uid: `L${i}_`, flatTol: 0.05 };
+      const ctx = { P, mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: g.W, viewH: g.H, defs, uid: `L${i}_`, flatTol: 0.05, embedImages: true };
       part(l.name, mapContent(l.items.map((sh) => shapeToSvg(sh, ctx)).join('')), { opacity: l.opacity, blend: l.blend, locked: l.locked, map: true });
       vectors.push(l);
     } else {

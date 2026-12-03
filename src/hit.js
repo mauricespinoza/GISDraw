@@ -9,7 +9,7 @@
 
 import { allTopShapes } from './doc.js';
 import { nearestOnPolyline, pointInRing } from './geom.js';
-import { flattenShape, shapeBBox } from './vector.js';
+import { flattenShape, imageCorners, shapeBBox } from './vector.js';
 import { layoutText } from './textLayout.js';
 import { textMeasurer } from './style.js';
 
@@ -50,6 +50,14 @@ export function shapeDistance(shape, sp, view, units) {
       const dx = Math.max(m.x0 - lx, 0, lx - (m.x0 + m.width));
       const dy = Math.max(m.top - ly, 0, ly - (m.top + m.height));
       return Math.hypot(dx, dy);
+    }
+    case 'image': {
+      const q = imageCorners(shape).map(([x, y]) => P(x, y));
+      if (pointInRing(sp, q)) return 0;
+      let best = Infinity;
+      const n = nearestOnPolyline(sp, [...q, q[0]], false);
+      if (n) best = Math.sqrt(n.distSq);
+      return best;
     }
     case 'group': {
       if (shape.clip) {
@@ -162,6 +170,8 @@ export function shapeTouchesBox(shape, box, est) {
   switch (shape.type) {
     case 'point':
       return true;
+    case 'image':
+      return polyHitsBox(imageCorners(shape), box, true, true);
     case 'text': {
       const q = textWorldCorners(shape, est);
       return q ? polyHitsBox(q, box, true, true) : true;
@@ -224,6 +234,7 @@ export function shapesInLasso(doc, ring, est) {
   for (const { shape } of allTopShapes(doc, { unlockedOnly: true })) {
     let pts;
     if (shape.type === 'point' || shape.type === 'text') pts = [[shape.x, shape.y]];
+    else if (shape.type === 'image') pts = imageCorners(shape);
     else if (shape.type === 'group') {
       const b = shapeBBox(shape, est);
       pts = [[b.x + b.w / 2, b.y + b.h / 2]];

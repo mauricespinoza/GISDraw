@@ -21,7 +21,7 @@
  */
 
 import { imageRect } from './raster/rasterView.js';
-import { addShapes, allTopShapes, findTopShape, inLockedLayer, layerColor, layerOfShape, mapShapes, removeShapes, replaceShapes } from './doc.js';
+import { addShapes, allTopShapes, findTopShape, inLockedLayer, layerColor, layerOfShape, mapShapes, removeLayer, removeShapes, replaceShapes } from './doc.js';
 import { frozenPoints, group as groupShapes, setNodesFrozen, splitPath, ungroup as ungroupShapes } from './ops.js';
 import { layoutText, textCorners } from './textLayout.js';
 import { HIT_TOL, pickShape, shapesInBox, shapesInLasso, shapeDistance, flatRings } from './hit.js';
@@ -2623,7 +2623,15 @@ export class Editor {
 
   deleteSelection() {
     if (this.tool === 'node' && this.activeNode) return this.deleteActiveNode();
-    if (!this.selection.size) return false;
+    if (!this.selection.size) {
+      // capa de imagen elegida con Selección: Supr la quita (se deshace con Ctrl+Z)
+      const l = this.imageSel && this.doc.layers.find((x) => x.id === this.imageSel && x.kind === 'image');
+      if (!l || l.locked) return false;
+      this.history.commit(removeLayer(this.doc, l.id));
+      this.imageSel = null;
+      this.onMessage(`Imagen «${l.name}» eliminada`);
+      return true;
+    }
     const ids = this.selectedShapes()
       .filter((s) => !s.locked && !layerOfShape(this.doc, s.id)?.locked)
       .map((s) => s.id);

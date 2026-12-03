@@ -36,9 +36,14 @@ export function fromBase64(b64) {
 /** Ids de los archivos que usan las capas (una vez cada uno) y la capa que los usa. */
 export function referencedFiles(doc) {
   const out = new Map();
+  const visit = (s, layerName) => {
+    if (s.type === 'image' && s.fileId && !out.has(s.fileId)) out.set(s.fileId, `${layerName}: ${s.name || 'imagen'}`);
+    else if (s.type === 'group') s.children.forEach((c) => visit(c, layerName));
+  };
   for (const l of doc.layers || []) {
     const id = l.settings?.fileId;
     if (id && !out.has(id)) out.set(id, l.name);
+    if (l.kind === 'vector') for (const s of l.items || []) visit(s, l.name);
   }
   return out;
 }
