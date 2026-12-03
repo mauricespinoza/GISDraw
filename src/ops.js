@@ -173,18 +173,25 @@ export function distribute(doc, ids, axis, est, { spacing = false } = {}) {
 
 /* --------------------------------------------------------- grupos y recorte */
 
-/** Agrupa en la capa de la forma superior. Devuelve {doc, id}. */
+/**
+ * Agrupa la selección. Si los elementos están en capas distintas, el grupo
+ * queda en la capa SUPERIOR de las que tienen elementos seleccionados (las
+ * capas van de abajo hacia arriba en `doc.layers`): los de las otras capas
+ * salen de ellas y pasan a esa. Dentro del grupo se respeta el orden de
+ * apilado (capa inferior primero, y dentro de cada capa su orden). Lo de
+ * capas bloqueadas no se toca. Devuelve {doc, id}.
+ */
 export function group(doc, ids, { clip = false } = {}) {
-  // por capa: se agrupa lo de la capa con más elementos seleccionados
-  let target = null;
-  for (const l of doc.layers) {
-    if (l.kind !== 'vector' || l.locked) continue;
-    const n = l.items.filter((s) => ids.has(s.id)).length;
-    if (n && (!target || n > target.n)) target = { l, n };
+  const chosen = [];
+  let l = null;
+  for (const x of doc.layers) {
+    if (x.kind !== 'vector' || x.locked) continue;
+    const mine = x.items.filter((s) => ids.has(s.id));
+    if (!mine.length) continue;
+    chosen.push(...mine);
+    l = x; // la última con selección es la de más arriba
   }
-  if (!target || target.n < (clip ? 2 : 2)) return { doc, id: null };
-  const { l } = target;
-  const chosen = l.items.filter((s) => ids.has(s.id));
+  if (!l || chosen.length < 2) return { doc, id: null };
   let children = chosen;
   if (clip) {
     // la máscara es el objeto de MÁS ARRIBA, como en Illustrator; va primero
@@ -193,14 +200,22 @@ export function group(doc, ids, { clip = false } = {}) {
     if (mask.type !== 'path' || !mask.closed) return { doc, id: null, error: 'La máscara (objeto superior) debe ser una forma cerrada' };
   }
   const g = makeGroup(children, { clip });
+  const moved = new Set(chosen.map((s) => s.id));
   const top = l.items.findIndex((s) => s.id === chosen[chosen.length - 1].id);
   const items = [];
   l.items.forEach((s, i) => {
     if (i === top) items.push(g);
-    if (!ids.has(s.id)) items.push(s);
+    if (!moved.has(s.id)) items.push(s);
   });
   return {
-    doc: { ...doc, layers: doc.layers.map((x) => (x.id === l.id ? { ...l, items } : x)) },
+    doc: {
+      ...doc,
+      layers: doc.layers.map((x) => {
+        if (x.id === l.id) return { ...l, items };
+        if (x.kind !== 'vector' || x.locked || !x.items.some((s) => moved.has(s.id))) return x;
+        return { ...x, items: x.items.filter((s) => !moved.has(s.id)) };
+      }),
+    },
     id: g.id,
   };
 }

@@ -149,6 +149,24 @@ const near = (a, b, tol, msg) => ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≠ ${
   const ug = ungroup(g.doc, new Set([g.id]));
   ok(layerItems(ug.doc).length === 3 && ug.ids.size === 2, 'liberar máscara');
 
+  {
+    // agrupar elementos de capas distintas: todo pasa a la capa superior
+    let d = newDocument();
+    const low = d.layers[1];
+    const up = makeVectorLayer('Arriba');
+    d = addLayer(d, up);
+    const p1 = makeRectPath(0, 0, 1, 1), p2 = makeRectPath(2, 2, 1, 1), p3 = makeRectPath(4, 4, 1, 1), p4 = makeRectPath(6, 6, 1, 1);
+    d = addShapes(d, low.id, [p1, p2]);
+    d = addShapes(d, up.id, [p3, p4]);
+    const r = group(d, new Set([p1.id, p3.id]));
+    const lo = r.doc.layers.find((x) => x.id === low.id).items;
+    const hi = r.doc.layers.find((x) => x.id === up.id).items;
+    ok(r.id && lo.length === 1 && lo[0].id === p2.id, 'agrupar entre capas: sale de la capa inferior');
+    ok(hi.length === 2 && hi[0].id === r.id && hi[1].id === p4.id, 'el grupo queda en la capa superior, en el lugar del elemento de arriba');
+    const kids = hi[0].children.map((c) => c.id);
+    ok(kids[0] === p1.id && kids[1] === p3.id, 'dentro del grupo se respeta el apilado');
+  }
+
   const clip = copyShapes(doc, new Set([a.id]));
   const pasted = pasteShapes(doc, clip, L, { inPlace: true });
   const copy = layerItems(pasted.doc)[3];
