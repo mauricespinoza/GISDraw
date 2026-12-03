@@ -23,7 +23,7 @@
 
 import { ornamentsSvg } from './ornaments.js';
 import { patternDef } from './patterns.js';
-import { flattenNodes } from './vector.js';
+import { flattenNodes, imageCorners } from './vector.js';
 import { anchorOf, hardSpaces, layoutText, measureText } from './textLayout.js';
 
 export const DASHES = {
@@ -246,9 +246,39 @@ export function shapeToSvg(shape, ctx, extraAttrs = '') {
       return textToSvg(shape, ctx, extraAttrs);
     case 'point':
       return pointToSvg(shape, ctx, extraAttrs);
+    case 'image':
+      return imageToSvg(shape, ctx, extraAttrs);
     default:
       return pathToSvg(shape, ctx, extraAttrs);
   }
+}
+
+/**
+ * Direcciones de las imágenes incrustadas: fileId -> { url, data }. `url` (blob:)
+ * para la pantalla, liviana; `data` (data:) para lo que sale del programa (SVG,
+ * PDF, PNG del layout), que no puede apuntar a un blob de esta pestaña.
+ * `ctx.embedImages` elige la segunda.
+ */
+export const imageHrefs = new Map();
+
+/** Cambia en un SVG ya armado las direcciones blob: de las imágenes por sus data:. */
+export function embedImageHrefs(svg) {
+  let out = svg;
+  for (const e of imageHrefs.values()) if (e.url && e.data) out = out.split(e.url).join(e.data);
+  return out;
+}
+
+export function imageToSvg(shape, ctx, extraAttrs = '') {
+  const e = imageHrefs.get(shape.fileId);
+  const href = e ? (ctx.embedImages ? e.data || e.url : e.url) : '';
+  const [tl, tr, , bl] = imageCorners(shape).map(([x, y]) => ctx.P(x, y));
+  const m = [tr[0] - tl[0], tr[1] - tl[1], bl[0] - tl[0], bl[1] - tl[1], tl[0], tl[1]].map((v) => +v.toFixed(4));
+  const op = shape.style?.opacity ?? 1;
+  const opAttr = op < 1 ? ` opacity="${op}"` : '';
+  const transform = `matrix(${m.join(' ')})`;
+  // sin archivo (aún cargando o perdido): un marco gris en su lugar
+  if (!href) return `<rect data-id="${shape.id}" x="0" y="0" width="1" height="1" transform="${transform}" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1" vector-effect="non-scaling-stroke"${extraAttrs}/>`;
+  return `<image data-id="${shape.id}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" href="${esc(href)}" transform="${transform}"${opAttr}${extraAttrs}/>`;
 }
 
 function groupToSvg(g, ctx, extraAttrs) {

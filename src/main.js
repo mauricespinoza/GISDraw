@@ -16,10 +16,10 @@ import { LayoutEditor } from './ui/layoutEditor.js';
 import { ALIGN_ICONS, ICONS } from './ui/icons.js';
 import { h, popSlider, popSliderOpen } from './ui/dom.js';
 import { askChoice, askConfirm, askForm, askText } from './ui/dialog.js';
-import { DASHES, defaultStyle } from './style.js';
+import { DASHES, defaultStyle, embedImageHrefs, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
-import { shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
+import { makeImage, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, pickFiles, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
@@ -491,7 +491,7 @@ class App {
   /** Pone un documento como el actual: sus archivos raster y la vista. */
   loadDocument(doc, embedded = new Map(), meta = {}) {
     this.history.commit(doc);
-    for (const l of doc.layers) if (l.settings?.fileId) this.reloadFile(l.settings.fileId, embedded.get(l.settings.fileId)).catch(() => null);
+    for (const id of referencedFiles(doc).keys()) this.reloadFile(id, embedded.get(id)).catch(() => null);
     if (this.mode !== 'gis') this.fitCanvas();
     else this.zoomToShapes(allTopShapes(doc).map((x) => x.shape));
     return this.flushSave(meta);
@@ -560,9 +560,8 @@ class App {
     if (saved?.layers) {
       this.history.reset(normalizeDoc(saved));
       // archivos pesados (DEM, imágenes) desde IndexedDB
-      for (const l of saved.layers) {
-        const fid = l.settings?.fileId;
-        if (fid && !demFiles.has(fid) && !imageFiles.has(fid)) this.reloadFile(fid).catch(() => null);
+      for (const fid of referencedFiles(saved).keys()) {
+        if (!demFiles.has(fid) && !imageFiles.has(fid)) this.reloadFile(fid).catch(() => null);
       }
     } else {
       this.history.reset(this.history.doc);
@@ -586,6 +585,7 @@ class App {
     if (!rec) return;
     if (rec.kind === 'dem') demFiles.set(fileId, await this.buildDem(rec));
     if (rec.kind === 'image') imageFiles.set(fileId, await this.buildImage(rec));
+    if (rec.kind === 'image' && rec.format === 'bitmap') await this.registerImageHref(fileId, rec);
     this.renderer.vectorCache.clear();
     for (const st of this.raster.state.values()) st.key = '';
     this.renderer.request({ settled: true });
@@ -2099,32 +2099,33 @@ class App {
    * (y se puede georreferenciar después desde Archivo).
    */
   async pasteImage(file, { georef = false, hint = false } = {}) {
-    const n = this.history.doc.layers.filter((l) => l.kind === 'image').length + 1;
-    const name = `Recorte ${n}`;
     if (georef) return this.startGeoref(file);
+    const layer = this.editor.ensureDrawableLayer();
+    if (!layer) return;
     const bitmap = await createImageBitmap(file);
     const v = this.view;
     const wM = Math.min(v.w * 0.6, (v.h * 0.6 * bitmap.width) / bitmap.height) * v.mpp;
     const hM = (wM * bitmap.height) / bitmap.width;
+    bitmap.close?.();
     const bounds = [v.cx - wM / 2, v.cy - hM / 2, v.cx + wM / 2, v.cy + hM / 2];
+    let n = 1;
+    walkShapes(allTopShapes(this.history.doc, { visibleOnly: false }).map((x) => x.shape), (s) => {
+      if (s.type === 'image') n++;
+    });
+    const name = `Recorte ${n}`;
     const fileId = newId('F');
-    const rec = { kind: 'image', name, format: 'bitmap', mime: file.type, buffer: await file.arrayBuffer(), bounds };
-    imageFiles.set(fileId, { bitmap, x0: bounds[0], y0: bounds[1], x1: bounds[2], y1: bounds[3] });
+    const rec = { kind: 'image', name, format: 'bitmap', mime: file.type || 'image/png', buffer: await file.arrayBuffer(), bounds };
     await saveFile(fileId, rec);
-    // desbloqueada y seleccionada: lo pegado se puede mover y escalar de inmediato
-    const l = makeRasterLayer('image', name, { fileId }, { locked: false });
-    const doc = this.history.doc;
-    const layers = doc.layers.slice();
-    const fv = layers.findIndex((x) => x.kind === 'vector');
-    layers.splice(fv < 0 ? layers.length : fv, 0, l);
-    this.history.commit({ ...doc, layers });
-    this.editor.setSelection([]);
-    this.editor.imageSel = l.id;
+    await this.registerImageHref(fileId, rec);
+    // un objeto más de la capa activa: se mueve, escala, ordena y borra (Supr) como cualquier dibujo
+    const img = makeImage(fileId, bounds, { name });
+    this.history.commit(addShapes(this.history.doc, layer.id, [img]));
+    this.editor.setSelection([img.id]);
     this.editor.changed();
     this.lastPastedImage = file;
     // solo llegó una imagen: si venía de Illustrator, su dibujo vectorial no se pudo leer
     const tip = hint ? ' ¿Era un dibujo de Illustrator? Ctrl+Z y activa en Illustrator Preferencias → Gestión del portapapeles → «Copiar como: código SVG», o impórtalo con Archivo → Illustrator / PDF.' : '';
-    this.message(`Imagen pegada como capa «${name}» en el centro de la vista: arrástrala para moverla y tira de su esquina para escalarla.${this.mode === 'gis' ? ' Para ubicarla con precisión: Archivo → Georreferenciar imagen.' : ''}${tip}`, hint ? 11000 : 7000);
+    this.message(`Imagen pegada en la capa «${layer.name}»: arrástrala para moverla, tira de sus esquinas para escalarla y Supr la borra.${tip}`, hint ? 11000 : 6000);
   }
 
   /**
@@ -3084,6 +3085,20 @@ class App {
     return geotiffToDemGrid(info);
   }
 
+  /** Direcciones (blob: y data:) de una imagen incrustada en una capa vectorial. */
+  async registerImageHref(fileId, rec) {
+    if (imageHrefs.get(fileId)?.data) return;
+    const blob = new Blob([rec.buffer], { type: rec.mime || 'image/png' });
+    const entry = imageHrefs.get(fileId) || { url: URL.createObjectURL(blob), data: '' };
+    imageHrefs.set(fileId, entry);
+    entry.data = await new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result);
+      fr.onerror = () => res('');
+      fr.readAsDataURL(blob);
+    });
+  }
+
   async buildImage(rec) {
     // imagen pegada (PNG/JPG) con sus límites en UTM
     if (rec.format === 'bitmap') {
@@ -3331,7 +3346,7 @@ class App {
           const vr = this.viewport.getBoundingClientRect();
           parts.push(`<image x="${r.left - vr.left}" y="${r.top - vr.top}" width="${r.width}" height="${r.height}" href="${url}"${op}${blend}/>`);
         } else {
-          parts.push(`<g${op}${blend}>${el.innerHTML}</g>`);
+          parts.push(`<g${op}${blend}>${embedImageHrefs(el.innerHTML)}</g>`);
         }
       }
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}">${parts.join('')}</svg>`;

@@ -117,6 +117,23 @@ export function makePoint(x, y, style, attrs) {
   };
 }
 
+/**
+ * Imagen incrustada en una capa vectorial (un recorte pegado). Su geometría es
+ * un paralelogramo dado por tres esquinas —arriba-izquierda, arriba-derecha y
+ * abajo-izquierda— en coordenadas de mundo, así mover, escalar, rotar y
+ * reflejar son la misma transformación de puntos que para cualquier forma.
+ * `fileId`: el archivo (PNG/JPG) guardado aparte, como el de las capas raster.
+ */
+export function makeImage(fileId, [x0, y0, x1, y1], { name = 'Imagen' } = {}) {
+  return { id: newId('i'), type: 'image', name, fileId, tl: { x: x0, y: y1 }, tr: { x: x1, y: y1 }, bl: { x: x0, y: y0 }, style: { opacity: 1 } };
+}
+
+/** Las cuatro esquinas de una imagen ([x, y], en orden: tl, tr, br, bl). */
+export function imageCorners(shape) {
+  const { tl, tr, bl } = shape;
+  return [[tl.x, tl.y], [tr.x, tr.y], [tr.x + bl.x - tl.x, tr.y + bl.y - tl.y], [bl.x, bl.y]];
+}
+
 export function makeGroup(children, { clip = false, name } = {}) {
   return {
     id: newId('g'),
@@ -172,6 +189,13 @@ export function mapPoints(shape, f) {
     }
     case 'group':
       return { ...shape, children: shape.children.map((c) => mapPoints(c, f)) };
+    case 'image': {
+      const g = (q) => {
+        const r = f({ x: q.x, y: q.y });
+        return { x: r.x, y: r.y };
+      };
+      return { ...shape, tl: g(shape.tl), tr: g(shape.tr), bl: g(shape.bl) };
+    }
     default: {
       const mapNodes = (nodes) =>
         nodes.map((n) => {
@@ -622,6 +646,12 @@ export function shapeBBox(shape, est = null) {
       const pts = [[m.x0, m.top], [m.x0 + m.width, m.top], [m.x0 + m.width, m.top + m.height], [m.x0, m.top + m.height]].map(([lx, ly]) => [shape.x + lx * c - ly * s, shape.y - (lx * s + ly * c)]);
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
+      return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    }
+    case 'image': {
+      const q = imageCorners(shape);
+      const xs = q.map((p) => p[0]);
+      const ys = q.map((p) => p[1]);
       return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
     }
     case 'group': {
