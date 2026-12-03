@@ -19,7 +19,7 @@ import { askChoice, askConfirm, askForm, askText } from './ui/dialog.js';
 import { DASHES, defaultStyle, embedImageHrefs, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
-import { makeImage, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
+import { makeImage, relinkImage, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, pickFiles, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
@@ -2098,7 +2098,7 @@ class App {
    * se ofrece georreferenciarla; si no, queda como capa de imagen en la vista
    * (y se puede georreferenciar después desde Archivo).
    */
-  async pasteImage(file, { georef = false, hint = false } = {}) {
+  async pasteImage(file, { georef = false, hint = false, handle = null } = {}) {
     if (georef) return this.startGeoref(file);
     const layer = this.editor.ensureDrawableLayer();
     if (!layer) return;
@@ -2112,13 +2112,19 @@ class App {
     walkShapes(allTopShapes(this.history.doc, { visibleOnly: false }).map((x) => x.shape), (s) => {
       if (s.type === 'image') n++;
     });
-    const name = `Recorte ${n}`;
+    // archivo del disco (no un recorte del portapapeles): queda vinculado por su nombre para actualizarlo después
+    const fromDisk = file.name && file.name !== 'image.png' && !hint;
+    const name = fromDisk ? file.name.replace(/\.\w+$/, '') : `Recorte ${n}`;
     const fileId = newId('F');
     const rec = { kind: 'image', name, format: 'bitmap', mime: file.type || 'image/png', buffer: await file.arrayBuffer(), bounds };
     await saveFile(fileId, rec);
     await this.registerImageHref(fileId, rec);
     // un objeto más de la capa activa: se mueve, escala, ordena y borra (Supr) como cualquier dibujo
-    const img = makeImage(fileId, bounds, { name });
+    let img = makeImage(fileId, bounds, { name });
+    if (fromDisk) {
+      img = { ...img, link: { name: file.name, modified: file.lastModified || 0 } };
+      if (handle) await putDocKey(`link:${fileId}`, handle);
+    }
     this.history.commit(addShapes(this.history.doc, layer.id, [img]));
     this.editor.setSelection([img.id]);
     this.editor.changed();
@@ -2858,9 +2864,102 @@ class App {
 
   /** Imagen PNG / JPG como capa de imagen en el centro de la vista (modo Canvas). */
   async importPlainImage() {
-    const [f] = await pickFiles('image/png,image/jpeg,.png,.jpg,.jpeg');
-    if (!f) return;
-    return this.pasteImage(f);
+    const picked = await this.pickImageFile();
+    if (!picked) return;
+    return this.pasteImage(picked.file, { handle: picked.handle });
+  }
+
+  /**
+   * Elige un PNG / JPG del disco. Donde el navegador lo permite (Chrome, Edge)
+   * se guarda además el «manejador» del archivo, con el que la imagen se puede
+   * actualizar a su última versión sin volver a buscarla.
+   * @returns {Promise<{file: File, handle: FileSystemFileHandle|null}|null>}
+   */
+  async pickImageFile() {
+    if (window.showOpenFilePicker) {
+      try {
+        const [handle] = await window.showOpenFilePicker({ types: [{ description: 'Imagen', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] } }] });
+        return { file: await handle.getFile(), handle };
+      } catch (e) {
+        if (e?.name === 'AbortError') return null;
+      }
+    }
+    const [file] = await pickFiles('image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp');
+    return file ? { file, handle: null } : null;
+  }
+
+  /** La imagen (objeto de primer nivel) `id` del documento, o null. */
+  imageShape(id) {
+    return allTopShapes(this.history.doc, { visibleOnly: false }).find((x) => x.shape.id === id && x.shape.type === 'image')?.shape || null;
+  }
+
+  /**
+   * Cambia el archivo de la imagen `id` por `file` (versión nueva o reemplazo):
+   * queda en el mismo lugar, con el mismo ancho, giro y recorte. Se deshace con Ctrl+Z.
+   */
+  async swapImageFile(id, file, { handle = null, link = undefined, verb = 'actualizada' } = {}) {
+    const shape = this.imageShape(id);
+    if (!shape) return;
+    let bmp;
+    try {
+      bmp = await createImageBitmap(file);
+    } catch {
+      return this.message(`No se pudo leer «${file.name || 'la imagen'}» como imagen (PNG, JPG o WebP).`, 6000);
+    }
+    const { width, height } = bmp;
+    bmp.close?.();
+    const fileId = newId('F');
+    const rec = { kind: 'image', name: file.name || shape.name, format: 'bitmap', mime: file.type || 'image/png', buffer: await file.arrayBuffer(), bounds: [0, 0, 1, 1] };
+    await saveFile(fileId, rec);
+    await this.registerImageHref(fileId, rec);
+    const old = shape.link ? await getDocKey(`link:${shape.fileId}`) : null;
+    const h = handle || (link !== null ? old : null);
+    if (h) await putDocKey(`link:${fileId}`, h);
+    const extra = link === null ? {} : { link: link || (file.name ? { name: file.name, modified: file.lastModified || 0 } : shape.link) };
+    const next = relinkImage(shape, fileId, width, height, extra);
+    if (link === null) delete next.link;
+    this.history.commit(mapShapes(this.history.doc, [id], () => next));
+    this.editor.changed();
+    this.panels.render();
+    this.message(`Imagen «${next.name}» ${verb}${next.link ? ` · vinculada a ${next.link.name}` : ''} · Ctrl+Z la deshace`, 5000);
+  }
+
+  /**
+   * Actualiza la imagen a la última versión de su archivo vinculado. Con el
+   * manejador guardado (Chrome/Edge) la vuelve a leer del disco; si no (Safari,
+   * iPad, o una imagen arrastrada) pide elegir el archivo otra vez.
+   */
+  async refreshImageLink(id) {
+    const shape = this.imageShape(id);
+    if (!shape) return;
+    const handle = await getDocKey(`link:${shape.fileId}`);
+    if (handle?.getFile) {
+      try {
+        const opts = { mode: 'read' };
+        if ((await handle.queryPermission?.(opts)) !== 'granted' && (await handle.requestPermission?.(opts)) !== 'granted') throw new Error('sin permiso');
+        const file = await handle.getFile();
+        if (shape.link?.modified && file.lastModified === shape.link.modified) return this.message(`«${file.name}» no ha cambiado: la imagen ya es la última versión.`, 4000);
+        return this.swapImageFile(id, file, { handle });
+      } catch (e) {
+        this.message(`No se pudo leer «${shape.link?.name || 'el archivo'}» (${e?.message || 'movido o borrado'}): elígelo de nuevo.`, 6000);
+      }
+    }
+    return this.replaceImageFile(id, { verb: 'actualizada' });
+  }
+
+  /** Reemplaza (o vuelve a vincular) la imagen `id` por un archivo elegido. */
+  async replaceImageFile(id, { verb = 'reemplazada' } = {}) {
+    const picked = await this.pickImageFile();
+    if (!picked) return;
+    return this.swapImageFile(id, picked.file, { handle: picked.handle, verb });
+  }
+
+  /** Reemplaza la imagen `id` por la imagen del portapapeles (una captura nueva). */
+  async replaceImageFromClipboard(id) {
+    const data = await this.readClipboardApi();
+    const blob = data?.blobs.find((b) => /^image\/(png|jpeg|webp|gif)/.test(b.type));
+    if (!blob) return this.message('El portapapeles no tiene una imagen: copia o captura la versión nueva y vuelve a intentarlo.', 5000);
+    return this.swapImageFile(id, blob, { link: null, verb: 'reemplazada por la del portapapeles' });
   }
 
   /** Importa un archivo según su extensión (lo usa Google Drive, que entrega un archivo cualquiera). */

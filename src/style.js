@@ -23,7 +23,7 @@
 
 import { ornamentsSvg } from './ornaments.js';
 import { patternDef } from './patterns.js';
-import { flattenNodes, imageCorners } from './vector.js';
+import { flattenNodes, imageCorners, imageCrop } from './vector.js';
 import { anchorOf, hardSpaces, layoutText, measureText } from './textLayout.js';
 
 export const DASHES = {
@@ -278,6 +278,17 @@ export function imageToSvg(shape, ctx, extraAttrs = '') {
   const transform = `matrix(${m.join(' ')})`;
   // sin archivo (aún cargando o perdido): un marco gris en su lugar
   if (!href) return `<rect data-id="${shape.id}" x="0" y="0" width="1" height="1" transform="${transform}" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1" vector-effect="non-scaling-stroke"${extraAttrs}/>`;
+  const c = imageCrop(shape);
+  if (c.l || c.t || c.r || c.b) {
+    // recortada: el marco (0..1) es lo visible; la imagen entera se dibuja más grande y se recorta al marco
+    const w = 1 - c.l - c.r;
+    const h = 1 - c.t - c.b;
+    const n = (v) => +v.toFixed(6);
+    const cid = `${ctx.uid ?? ''}ic${shape.id}`;
+    const clip = `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><rect x="0" y="0" width="1" height="1"/></clipPath>`;
+    if (ctx.defs) ctx.defs.push(clip);
+    return `<g data-id="${shape.id}" transform="${transform}"${opAttr}${extraAttrs}>${ctx.defs ? '' : clip}<image x="${n(-c.l / w)}" y="${n(-c.t / h)}" width="${n(1 / w)}" height="${n(1 / h)}" preserveAspectRatio="none" href="${esc(href)}" clip-path="url(#${cid})"/></g>`;
+  }
   return `<image data-id="${shape.id}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" href="${esc(href)}" transform="${transform}"${opAttr}${extraAttrs}/>`;
 }
 

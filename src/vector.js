@@ -134,6 +134,65 @@ export function imageCorners(shape) {
   return [[tl.x, tl.y], [tr.x, tr.y], [tr.x + bl.x - tl.x, tr.y + bl.y - tl.y], [bl.x, bl.y]];
 }
 
+/** Recorte de una imagen, en fracciones del archivo completo: { l, t, r, b } (izq., arriba, der., abajo). */
+export function imageCrop(shape) {
+  const c = shape.crop || {};
+  return { l: c.l || 0, t: c.t || 0, r: c.r || 0, b: c.b || 0 };
+}
+
+const MIN_VISIBLE = 0.02; // lo que queda visible de la imagen, como mínimo, en cada eje
+
+/** Normaliza un recorte: valores en [0, 1) y al menos un 2 % visible por eje. */
+export function clampCrop(c) {
+  const f = (v) => Math.min(1 - MIN_VISIBLE, Math.max(0, +v || 0));
+  let { l, t, r, b } = { l: f(c.l), t: f(c.t), r: f(c.r), b: f(c.b) };
+  if (l + r > 1 - MIN_VISIBLE) r = 1 - MIN_VISIBLE - l;
+  if (t + b > 1 - MIN_VISIBLE) b = 1 - MIN_VISIBLE - t;
+  return { l, t, r: Math.max(0, r), b: Math.max(0, b) };
+}
+
+/**
+ * Cambia el recorte de una imagen sin moverla: el archivo completo queda en su
+ * lugar y solo se corre el marco visible (las tres esquinas). Funciona igual
+ * rotada, escalada o reflejada: se recupera el paralelogramo de la imagen
+ * entera a partir del marco y el recorte actuales.
+ */
+export function cropImage(shape, crop) {
+  const c0 = imageCrop(shape);
+  const c1 = clampCrop({ ...c0, ...crop });
+  const w0 = 1 - c0.l - c0.r;
+  const h0 = 1 - c0.t - c0.b;
+  const { tl, tr, bl } = shape;
+  const ux = { x: (tr.x - tl.x) / w0, y: (tr.y - tl.y) / w0 }; // eje u de la imagen entera
+  const vy = { x: (bl.x - tl.x) / h0, y: (bl.y - tl.y) / h0 }; // eje v
+  const F = (u, v) => ({ x: tl.x + (u - c0.l) * ux.x + (v - c0.t) * vy.x, y: tl.y + (u - c0.l) * ux.y + (v - c0.t) * vy.y });
+  const none = !c1.l && !c1.t && !c1.r && !c1.b;
+  const out = { ...shape, tl: F(c1.l, c1.t), tr: F(1 - c1.r, c1.t), bl: F(c1.l, 1 - c1.b) };
+  if (none) delete out.crop;
+  else out.crop = c1;
+  return out;
+}
+
+/**
+ * Cambia el archivo de una imagen (versión nueva o reemplazo) conservando su
+ * lugar, giro y ancho: si la proporción del archivo nuevo es distinta, el
+ * marco se alarga o acorta hacia abajo. El recorte se mantiene (en fracciones).
+ * `w`, `h`: tamaño en píxeles del archivo nuevo.
+ */
+export function relinkImage(shape, fileId, w, h, extra = {}) {
+  const c = imageCrop(shape);
+  const { tl, tr, bl } = shape;
+  const W = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+  const H = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  const out = { ...shape, ...extra, fileId };
+  if (W > 0 && H > 0 && w > 0 && h > 0) {
+    const want = (W * h * (1 - c.t - c.b)) / (w * (1 - c.l - c.r)); // alto que respeta la proporción
+    const k = want / H;
+    out.bl = { x: tl.x + (bl.x - tl.x) * k, y: tl.y + (bl.y - tl.y) * k };
+  }
+  return out;
+}
+
 export function makeGroup(children, { clip = false, name } = {}) {
   return {
     id: newId('g'),
