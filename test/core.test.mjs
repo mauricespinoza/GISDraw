@@ -8,7 +8,7 @@
 import { UTM19S, formatDMS, parseDMS, makeUtm } from '../src/proj.js';
 import { makeNode, makePath, makeRectPath, makeEllipsePath, makePoint, makeText, flattenNodes, measure, ringArea, splitNodes, scaleShape, rotateShape, shapeBBox } from '../src/vector.js';
 import { defaultStyle, pathToSvg, dashArray } from '../src/style.js';
-import { newDocument, addShapes, History, makeVectorLayer, addLayer, removeShapes } from '../src/doc.js';
+import { newDocument, addShapes, History, makeVectorLayer, addLayer, removeShapes, removeLayers } from '../src/doc.js';
 import { align, arrange, distribute, group, ungroup, selectSame, selectByType, invertSelection, selectByAttribute, pasteShapes, copyShapes, joinPaths, splitPath, setShapeFlag, resetShapeFlag } from '../src/ops.js';
 import { niceFontSize } from '../src/editor.js';
 import { polylabel, labelText } from '../src/labels.js';
@@ -165,6 +165,15 @@ const near = (a, b, tol, msg) => ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≠ ${
     ok(hi.length === 2 && hi[0].id === r.id && hi[1].id === p4.id, 'el grupo queda en la capa superior, en el lugar del elemento de arriba');
     const kids = hi[0].children.map((c) => c.id);
     ok(kids[0] === p1.id && kids[1] === p3.id, 'dentro del grupo se respeta el apilado');
+  }
+
+  {
+    let d = newDocument();
+    const l2 = makeVectorLayer('B'), l3 = makeVectorLayer('C');
+    d = addLayer(addLayer(d, l2), l3);
+    const r = removeLayers(d, [l3.id, l2.id]);
+    ok(r.layers.length === 2 && !r.layers.some((x) => x.id === l2.id || x.id === l3.id), 'eliminar varias capas juntas');
+    ok(r.activeLayerId && r.layers.some((x) => x.id === r.activeLayerId), 'la capa activa pasa a una que existe');
   }
 
   const clip = copyShapes(doc, new Set([a.id]));
