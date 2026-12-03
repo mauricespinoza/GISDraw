@@ -5,7 +5,7 @@
  *   node test/image.test.mjs
  */
 
-import { makeImage, imageCorners, translateShape, rotateShape, scaleShape, shapeBBox } from '../src/vector.js';
+import { makeImage, imageCorners, imageCrop, cropImage, relinkImage, translateShape, rotateShape, scaleShape, shapeBBox } from '../src/vector.js';
 import { shapeToSvg, imageHrefs, embedImageHrefs } from '../src/style.js';
 import { shapeTouchesBox } from '../src/hit.js';
 import { newDocument, addShapes, removeShapes } from '../src/doc.js';
@@ -56,6 +56,36 @@ ok(doc.layers.length === newDocument().layers.length, 'pegar no agrega capas');
 ok(referencedFiles(doc).has('F1'), 'el proyecto guarda el archivo de la imagen');
 doc = removeShapes(doc, [img.id]);
 ok(!referencedFiles(doc).has('F1'), 'al borrarla deja de referenciarse');
+
+// recorte: lo visible no se mueve y el archivo queda entero
+const cr = cropImage(img, { l: 0.25, b: 0.5 });
+b = shapeBBox(cr);
+ok(near(b.x, 50) && near(b.w, 150) && near(b.y, 50) && near(b.h, 50), 'recortar 25 % izq. y 50 % abajo achica el marco en su lugar');
+ok(imageCrop(cr).l === 0.25 && imageCrop(cr).b === 0.5, 'el recorte queda guardado');
+const cr2 = cropImage(cr, { l: 0 });
+b = shapeBBox(cr2);
+ok(near(b.x, 0) && near(b.w, 200) && near(b.h, 50), 'cambiar un lado conserva los demás');
+const un = cropImage(cr, { l: 0, t: 0, r: 0, b: 0 });
+ok(!un.crop && near(shapeBBox(un).w, 200) && near(shapeBBox(un).h, 100), 'quitar el recorte devuelve la imagen entera');
+const rc = cropImage(rotateShape(img, { x: 0, y: 0 }, 90), { r: 0.5 });
+const ru = rotateShape(cropImage(img, { r: 0.5 }), { x: 0, y: 0 }, 90);
+ok(imageCorners(rc).every((p, i) => near(p[0], imageCorners(ru)[i][0]) && near(p[1], imageCorners(ru)[i][1])), 'el recorte sigue los ejes de la imagen girada');
+ok(near(1 - imageCrop(cropImage(img, { l: 0.9, r: 0.9 })).l - imageCrop(cropImage(img, { l: 0.9, r: 0.9 })).r, 0.02), 'siempre queda algo visible');
+const svgC = shapeToSvg(cr, { P, defs: [], uid: 'u' });
+ok(svgC.includes('clip-path="url(#uici') && svgC.includes('width="1.333333"') && svgC.includes('height="2"'), 'SVG: imagen entera agrandada y recortada al marco');
+const defs = [];
+shapeToSvg(cr, { P, defs, uid: 'u' });
+ok(defs.length === 1 && defs[0].includes('<clipPath'), 'el clipPath va a defs');
+
+// archivo nuevo (versión editada): mismo lugar y ancho; el alto sigue la proporción
+const rl = relinkImage(img, 'F2', 400, 400, { link: { name: 'a.png', modified: 2 } });
+b = shapeBBox(rl);
+ok(rl.fileId === 'F2' && rl.link.name === 'a.png', 'apunta al archivo nuevo y guarda el vínculo');
+ok(near(b.x, 0) && near(b.w, 200) && near(b.h, 200) && near(b.y + b.h, 100), 'proporción nueva: crece hacia abajo, arriba fijo');
+const same = relinkImage(img, 'F3', 800, 400);
+ok(near(shapeBBox(same).h, 100), 'misma proporción: mismo marco');
+const rlc = relinkImage(cr, 'F4', 200, 100);
+ok(near(shapeBBox(rlc).h, 50) && imageCrop(rlc).l === 0.25, 'con recorte: lo respeta');
 
 console.log(`${pass} comprobaciones OK${fail ? `, ${fail} FALLOS` : ''}`);
 if (fail) process.exit(1);

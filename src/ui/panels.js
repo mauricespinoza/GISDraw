@@ -19,7 +19,7 @@ import { PALETTES, defaultHillshadeSettings, paletteLUT } from '../raster/hillsh
 import { imageRect } from '../raster/rasterView.js';
 import { ADJUSTMENTS, PRESETS, adjustedHistogram, autoAdjustFor, comparing, isIdentity, normalizeAdjust, setCompare } from '../raster/imageAdjust.js';
 import { SAME_CRITERIA, align, arrange, distribute, group, moveToLayer, selectByAttribute, selectSame, reflectShapes, ungroup } from '../ops.js';
-import { measure, shapeBBox, unionBBox, walkShapes } from '../vector.js';
+import { cropImage, imageCrop, measure, shapeBBox, unionBBox, walkShapes } from '../vector.js';
 import { LABEL_SEPARATORS, labelText } from '../labels.js';
 import { RAMPS, applyRenderer, buildRenderer, clearRenderer, countClasses, defaultRendererOptions, fieldChoices, rampCss } from '../symbology.js';
 import { h, sec, row, select, slider, num, text, color, check, btn, closePopSliders } from './dom.js';
@@ -566,6 +566,7 @@ export class Panels {
     walkShapes(shapes, (x) => {
       if (x.type === 'text') texts.push(x);
     });
+    if (shapes.length === 1 && shapes[0].type === 'image') out.push(...this.imageObjectSections(shapes[0]));
     if (shapes.length === 1 && target?.type === 'text') out.push(this.textSection(target));
     else if (texts.length && shapes.length > 1) out.push(this.multiTextSection(texts, shapes));
     const smoothSec = sec(
@@ -686,6 +687,57 @@ export class Panels {
     const a = ((t.rotation || 0) * Math.PI) / 180;
     const moveLocal = (dmm) => ({ x: t.x + dmm * k * Math.cos(a), y: t.y - dmm * k * Math.sin(a) });
     return sec('Texto', ...this.textControls(t, set, { moveLocal }));
+  }
+
+  /**
+   * Propiedades de una imagen (objeto pegado o importado): su archivo vinculado
+   * —actualizar a la última versión, reemplazar, pegar una captura nueva— y el
+   * recorte por lado, que no toca el archivo y se puede quitar cuando se quiera.
+   */
+  imageObjectSections(img) {
+    const app = this.app;
+    const link = img.link;
+    const when = link?.modified ? new Date(link.modified).toLocaleString() : '';
+    const linkSec = sec(
+      'Imagen · archivo vinculado',
+      h('p', { class: 'hint' }, link ? `Vinculada a «${link.name}»${when ? ` (versión del ${when})` : ''}.` : 'Imagen pegada del portapapeles, sin archivo vinculado. «Reemplazar…» la vincula a un archivo.'),
+      h(
+        'div',
+        { class: 'grid-btns two' },
+        Object.assign(btn('Actualizar', () => app.refreshImageLink(img.id), link ? 'primary' : ''), { disabled: !link, title: 'Cargar la última versión del archivo vinculado' }),
+        Object.assign(btn('Reemplazar…', () => app.replaceImageFile(img.id)), { title: 'Elegir otro archivo (o el mismo, movido) y vincularlo' }),
+        Object.assign(btn('Pegar nueva', () => app.replaceImageFromClipboard(img.id)), { title: 'Reemplazar por la imagen del portapapeles (una captura nueva)' }),
+      ),
+      h('p', { class: 'hint' }, window.showOpenFilePicker
+        ? 'Si editas el archivo en otro programa, «Actualizar» lo vuelve a leer del disco (la primera vez el navegador pide permiso). La imagen conserva lugar, ancho, giro y recorte.'
+        : 'Este navegador no deja volver a leer un archivo por su cuenta: «Actualizar» pide elegir el archivo editado. La imagen conserva lugar, ancho, giro y recorte.'),
+    );
+    const c = imageCrop(img);
+    const set = (patch, final) => {
+      const hist = app.history;
+      if (!final && !hist.anchor) hist.begin();
+      // siempre desde la imagen tal como estaba al abrir el panel
+      const next = mapShapes(hist.anchor || hist.doc, [img.id], () => cropImage(img, patch));
+      if (!final) return hist.preview(next);
+      if (hist.anchor) {
+        hist.preview(next);
+        hist.end();
+      } else hist.commit(next);
+      this.render(); // el próximo lado parte del recorte recién aplicado
+    };
+    const side = (label, k) =>
+      row(label, ...slider({ min: 0, max: 95, value: Math.round(c[k] * 100), fmt: (v) => `${v} %`, oninput: (v) => set({ [k]: v / 100 }, false), onchange: (v) => set({ [k]: v / 100 }, true) }));
+    const cropped = c.l || c.t || c.r || c.b;
+    const cropSec = sec(
+      'Imagen · recorte',
+      side('Izquierda', 'l'),
+      side('Derecha', 'r'),
+      side('Arriba', 't'),
+      side('Abajo', 'b'),
+      h('div', { class: 'grid-btns two' }, Object.assign(btn('Quitar recorte', () => set({ l: 0, t: 0, r: 0, b: 0 }, true)), { disabled: !cropped })),
+      h('p', { class: 'hint' }, 'Porcentaje de la imagen que se oculta por cada lado (de la imagen, aunque esté girada). Lo visible no se mueve y el archivo queda entero: el recorte se puede cambiar o quitar después.'),
+    );
+    return [linkSec, cropSec];
   }
 
   /** Propiedades de texto comunes a varios textos seleccionados (se aplican a todos). */
