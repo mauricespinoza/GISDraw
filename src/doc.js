@@ -246,6 +246,15 @@ export function removeLayer(doc, id) {
   return { ...doc, layers, activeLayerId: active };
 }
 
+/** Elimina varias capas de una vez (un solo paso de historial). */
+export function removeLayers(doc, ids) {
+  const set = new Set(ids);
+  const layers = doc.layers.filter((l) => !set.has(l.id));
+  let active = doc.activeLayerId;
+  if (set.has(active)) active = [...layers].reverse().find((l) => l.kind === 'vector')?.id || null;
+  return { ...doc, layers, activeLayerId: active };
+}
+
 export function moveLayer(doc, id, delta) {
   const layers = doc.layers.slice();
   const i = layers.findIndex((l) => l.id === id);

@@ -9,7 +9,7 @@
  */
 
 import { adjustRuns } from '../richText.js';
-import { BLEND_MODES, defaultLabels, findLayer, makeRasterLayer, makeVectorLayer, addLayer, removeLayer, moveLayerNextTo, duplicateLayer, updateLayer, mapShapes, layerOfShape, layerColor } from '../doc.js';
+import { BLEND_MODES, defaultLabels, findLayer, makeRasterLayer, makeVectorLayer, addLayer, removeLayer, removeLayers, moveLayerNextTo, duplicateLayer, updateLayer, mapShapes, layerOfShape, layerColor } from '../doc.js';
 import { DASHES, MARKERS, POINT_SHAPES, defaultStyle, textMeasurer } from '../style.js';
 import { ORNAMENTS, ORNAMENT_LIMITS, ornamentDefaults } from '../ornaments.js';
 import { PATTERNS, PATTERN_GROUPS, patternPreview } from '../patterns.js';
@@ -93,6 +93,7 @@ export class Panels {
     this.tabsEl = document.getElementById('tabs');
     this.body = document.getElementById('panel-body');
     this.expanded = new Set();
+    this.checkedLayers = new Set(); // capas marcadas para eliminar juntas
     this.renderTabs();
   }
 
@@ -203,6 +204,30 @@ export class Panels {
     const selLayers = new Set([...app.editor.selection].map((id) => layerOfShape(doc, id)?.id));
     for (const l of [...doc.layers].reverse()) if (app.mode === 'gis' || !isGisLayer(l)) list.append(this.layerRow(l, selLayers.has(l.id)));
     const tip = (el, t) => (el && el.setAttribute('data-tip', t), el);
+    // capas marcadas que aún existen
+    for (const id of [...this.checkedLayers]) if (!doc.layers.some((l) => l.id === id)) this.checkedLayers.delete(id);
+    const checked = [...this.checkedLayers];
+    const multi = checked.length
+      ? h(
+          'div',
+          { class: 'grid-btns two' },
+          btn(`Eliminar ${checked.length} capa(s)`, async () => {
+            const ids = [...this.checkedLayers].filter((id) => this.doc.layers.some((l) => l.id === id));
+            if (!ids.length) return;
+            const names = ids.map((id) => `«${findLayer(this.doc, id).name}»`);
+            const n = ids.reduce((a, id) => a + (findLayer(this.doc, id).items?.length || 0), 0);
+            const txt = names.length > 4 ? `${names.slice(0, 4).join(', ')} y ${names.length - 4} más` : names.join(', ');
+            if (await askConfirm(`Se eliminarán ${ids.length} capa(s): ${txt}${n ? `, con ${n} objeto(s)` : ''}. Se puede deshacer con Ctrl+Z.`, { title: 'Eliminar capas', ok: 'Eliminar', danger: true })) {
+              this.checkedLayers.clear();
+              app.history.commit(removeLayers(this.doc, ids));
+            }
+          }, 'danger'),
+          btn('Quitar marcas', () => {
+            this.checkedLayers.clear();
+            this.render();
+          }),
+        )
+      : null;
     const add = h(
       'div',
       { class: `grid-btns${app.mode === 'gis' ? '' : ' one'}` },
@@ -239,7 +264,7 @@ export class Panels {
       tip(btn('Unlock all', () => setAll('locked', false, 'Ninguna capa está bloqueada')), 'Desbloquear todas las capas'),
     );
     return [
-      sec('Capas', list, all, add),
+      sec('Capas', list, multi, all, add),
       sec(
         'Documento',
         app.mode === 'gis' && row('Escala ref. 1:', num(doc.refScale, (v) => v > 0 && app.history.commit({ ...this.doc, refScale: v }), { step: 500 })),
@@ -354,9 +379,21 @@ export class Panels {
       ` ${l.name}`,
       count,
     );
+    const mark = h('input', {
+      type: 'checkbox',
+      class: 'layer-check',
+      title: 'Marcar para eliminar varias capas a la vez',
+      onchange: (e) => {
+        if (e.target.checked) this.checkedLayers.add(l.id);
+        else this.checkedLayers.delete(l.id);
+        this.render();
+      },
+    });
+    mark.checked = this.checkedLayers.has(l.id);
     const el = h(
       'div',
-      { class: `layer${active ? ' active' : ''}${hasSel ? ' has-sel' : ''}`, style: `--lc:${layerColor(doc, l.id)}` },
+      { class: `layer${active ? ' active' : ''}${hasSel ? ' has-sel' : ''}${mark.checked ? ' checked' : ''}`, style: `--lc:${layerColor(doc, l.id)}` },
+      mark,
       h('button', { class: `ico${l.visible ? '' : ' off'}`, title: 'Visible', html: l.visible ? LAYER_ICONS.eye : LAYER_ICONS.eyeOff, onclick: () => set({ visible: !l.visible }) }),
       h('button', { class: `ico${l.locked ? '' : ' off'}`, title: 'Bloqueo', html: l.locked ? LAYER_ICONS.lock : LAYER_ICONS.unlock, onclick: () => set({ locked: !l.locked }) }),
       name,
