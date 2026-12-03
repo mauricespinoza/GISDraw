@@ -18,7 +18,7 @@ import { makeText, newId, scaleShape, shapeBBox, translateShape, unionBBox } fro
 import { addShapes } from '../doc.js';
 import { applyStyle, deleteStyle, getStyle, importStyles, listStyles, parseStyleFile, pickStyle, saveStyle, styleFile } from '../layout/styles.js';
 import { defaultStyle } from '../style.js';
-import { computeHillshadeImage, imageRect, imageRectFull } from '../raster/rasterView.js';
+import { computeHillshadeImage, drawImageRect, imageRect, imageRectFull } from '../raster/rasterView.js';
 import { drawBasemap, BASEMAPS } from '../raster/basemap.js';
 import { lonLatBBox } from '../raster/dem.js';
 import { View } from '../view.js';
@@ -793,7 +793,7 @@ export class LayoutEditor {
       if (!img) return null;
       const [ax, ay] = v.toScreen(img.x0, img.y1);
       const [bx, by] = v.toScreen(img.x1, img.y0);
-      ctx.drawImage(img.bitmap, ax, ay, bx - ax, by - ay);
+      drawImageRect(ctx, img, ax, ay, bx - ax, by - ay);
       return canvas;
     }
     if (l.kind === 'hillshade') {

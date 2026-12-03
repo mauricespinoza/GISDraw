@@ -23,11 +23,23 @@ export function imageRect(layer, { original = false } = {}) {
   const img = imageFiles.get(layer.settings.fileId);
   if (!img) return null;
   const b = layer.settings.bounds;
-  const r = b ? { ...img, x0: b[0], y0: b[1], x1: b[2], y1: b[3] } : img;
+  let r = b ? { ...img, x0: b[0], y0: b[1], x1: b[2], y1: b[3] } : img;
+  // recorte (pestaña Imagen): los límites son los visibles; `crop` dice qué parte del archivo se dibuja
+  if (layer.settings.crop) r = { ...r, crop: layer.settings.crop };
   // ajustes de imagen (pestaña Imagen): `bitmap` pasa a ser la imagen ajustada (o su vista previa mientras se calcula)
   const adj = layer.settings.adjust;
   if (original || isIdentity(adj)) return r;
   return { ...r, bitmap: adjustedSource(layer.id, img.bitmap, adj), original: img.bitmap };
+}
+
+/** Dibuja la imagen de `imageRect` (con su recorte, si tiene) en el rectángulo de destino. */
+export function drawImageRect(ctx, img, dx, dy, dw, dh) {
+  const bm = img.bitmap;
+  const c = img.crop;
+  if (!c) return ctx.drawImage(bm, dx, dy, dw, dh);
+  const W = bm.width;
+  const H = bm.height;
+  ctx.drawImage(bm, c.l * W, c.t * H, (1 - c.l - c.r) * W, (1 - c.t - c.b) * H, dx, dy, dw, dh);
 }
 
 /** Como imageRect, pero espera la imagen ajustada a resolución completa (layout, exportaciones). */
@@ -115,8 +127,9 @@ export class RasterView {
     if (!img) return;
     const [ax, ay] = this.view.toScreen(img.x0, img.y1);
     const [bx, by] = this.view.toScreen(img.x1, img.y0);
-    ctx.imageSmoothingEnabled = (bx - ax) / img.bitmap.width < 2;
-    ctx.drawImage(img.bitmap, ax * dpr, ay * dpr, (bx - ax) * dpr, (by - ay) * dpr);
+    const vis = img.crop ? 1 - img.crop.l - img.crop.r : 1;
+    ctx.imageSmoothingEnabled = (bx - ax) / (img.bitmap.width * vis) < 2;
+    drawImageRect(ctx, img, ax * dpr, ay * dpr, (bx - ax) * dpr, (by - ay) * dpr);
   }
 
   /* ------------------------------------------------------- relieve */

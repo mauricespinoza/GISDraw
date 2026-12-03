@@ -193,6 +193,34 @@ export function relinkImage(shape, fileId, w, h, extra = {}) {
   return out;
 }
 
+/**
+ * Recorte de una capa de imagen (raster alineado a UTM). `bounds` son los
+ * límites VISIBLES [x0, y0, x1, y1]; al cambiar el recorte lo visible queda en
+ * su lugar y el archivo entero no se mueve. `t` es el lado norte (arriba).
+ */
+export function cropBounds([x0, y0, x1, y1], crop0, crop1) {
+  const c0 = clampCrop(crop0 || {});
+  const c1 = clampCrop({ ...c0, ...crop1 });
+  const W = (x1 - x0) / (1 - c0.l - c0.r);
+  const H = (y1 - y0) / (1 - c0.t - c0.b);
+  const fx0 = x0 - c0.l * W;
+  const fy1 = y1 + c0.t * H;
+  return { bounds: [fx0 + c1.l * W, fy1 - (1 - c1.b) * H, fx0 + (1 - c1.r) * W, fy1 - c1.t * H], crop: c1.l || c1.t || c1.r || c1.b ? c1 : null };
+}
+
+/** Límites del archivo entero de una capa recortada (los visibles más lo oculto). */
+export function fullBounds(bounds, crop) {
+  return cropBounds(bounds, crop, { l: 0, t: 0, r: 0, b: 0 }).bounds;
+}
+
+/** Archivo nuevo en una capa de imagen: misma esquina superior izquierda y ancho; el alto sigue la proporción. */
+export function relinkBounds([x0, y0, x1, y1], crop, w, h) {
+  const c = clampCrop(crop || {});
+  const W = x1 - x0;
+  const H = (W * h * (1 - c.t - c.b)) / (w * (1 - c.l - c.r));
+  return w > 0 && h > 0 ? [x0, y1 - H, x1, y1] : [x0, y0, x1, y1];
+}
+
 export function makeGroup(children, { clip = false, name } = {}) {
   return {
     id: newId('g'),

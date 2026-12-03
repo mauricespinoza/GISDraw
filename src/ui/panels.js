@@ -19,7 +19,7 @@ import { PALETTES, defaultHillshadeSettings, paletteLUT } from '../raster/hillsh
 import { imageRect } from '../raster/rasterView.js';
 import { ADJUSTMENTS, PRESETS, adjustedHistogram, autoAdjustFor, comparing, isIdentity, normalizeAdjust, setCompare } from '../raster/imageAdjust.js';
 import { SAME_CRITERIA, align, arrange, distribute, group, moveToLayer, selectByAttribute, selectSame, reflectShapes, ungroup } from '../ops.js';
-import { cropImage, imageCrop, measure, shapeBBox, unionBBox, walkShapes } from '../vector.js';
+import { measure, shapeBBox, unionBBox, walkShapes } from '../vector.js';
 import { LABEL_SEPARATORS, labelText } from '../labels.js';
 import { RAMPS, applyRenderer, buildRenderer, clearRenderer, countClasses, defaultRendererOptions, fieldChoices, rampCss } from '../symbology.js';
 import { h, sec, row, select, slider, num, text, color, check, btn, closePopSliders } from './dom.js';
@@ -566,7 +566,7 @@ export class Panels {
     walkShapes(shapes, (x) => {
       if (x.type === 'text') texts.push(x);
     });
-    if (shapes.length === 1 && shapes[0].type === 'image') out.push(...this.imageObjectSections(shapes[0]));
+    if (shapes.length === 1 && shapes[0].type === 'image') out.push(...this.imageSections(shapes[0].id));
     if (shapes.length === 1 && target?.type === 'text') out.push(this.textSection(target));
     else if (texts.length && shapes.length > 1) out.push(this.multiTextSection(texts, shapes));
     const smoothSec = sec(
@@ -690,54 +690,46 @@ export class Panels {
   }
 
   /**
-   * Propiedades de una imagen (objeto pegado o importado): su archivo vinculado
-   * —actualizar a la última versión, reemplazar, pegar una captura nueva— y el
-   * recorte por lado, que no toca el archivo y se puede quitar cuando se quiera.
+   * Vínculo y recorte de una imagen: un objeto imagen (pegado o importado) o
+   * una capa de imagen raster, por su id. El vínculo permite actualizarla a la
+   * última versión de su archivo, reemplazarla o pegar una captura nueva; el
+   * recorte por lado no toca el archivo y se puede quitar cuando se quiera.
    */
-  imageObjectSections(img) {
+  imageSections(id) {
     const app = this.app;
-    const link = img.link;
+    const t = app.imageTarget(id);
+    if (!t) return [];
+    const link = t.link;
     const when = link?.modified ? new Date(link.modified).toLocaleString() : '';
+    const what = t.kind === 'shape' ? 'Imagen' : 'Capa de imagen';
     const linkSec = sec(
-      'Imagen · archivo vinculado',
-      h('p', { class: 'hint' }, link ? `Vinculada a «${link.name}»${when ? ` (versión del ${when})` : ''}.` : 'Imagen pegada del portapapeles, sin archivo vinculado. «Reemplazar…» la vincula a un archivo.'),
+      `${what} · archivo vinculado`,
+      h('p', { class: 'hint' }, link ? `Vinculada a «${link.name}»${when ? ` (versión del ${when})` : ''}.` : 'Sin archivo vinculado (pegada del portapapeles o importada de un PDF). «Reemplazar…» la vincula a un archivo.'),
       h(
         'div',
-        { class: 'grid-btns two' },
-        Object.assign(btn('Actualizar', () => app.refreshImageLink(img.id), link ? 'primary' : ''), { disabled: !link, title: 'Cargar la última versión del archivo vinculado' }),
-        Object.assign(btn('Reemplazar…', () => app.replaceImageFile(img.id)), { title: 'Elegir otro archivo (o el mismo, movido) y vincularlo' }),
-        Object.assign(btn('Pegar nueva', () => app.replaceImageFromClipboard(img.id)), { title: 'Reemplazar por la imagen del portapapeles (una captura nueva)' }),
+        { class: 'grid-btns one' },
+        Object.assign(btn('Actualizar a la última versión', () => app.refreshImageLink(id), link ? 'primary' : ''), { disabled: !link, title: 'Cargar la última versión del archivo vinculado' }),
+        Object.assign(btn('Reemplazar / vincular otro archivo…', () => app.replaceImageFile(id)), { title: 'Elegir otro archivo (o el mismo, movido) y vincularlo' }),
+        Object.assign(btn('Pegar versión nueva del portapapeles', () => app.replaceImageFromClipboard(id)), { title: 'Reemplazar por la imagen del portapapeles (una captura nueva)' }),
       ),
       h('p', { class: 'hint' }, window.showOpenFilePicker
-        ? 'Si editas el archivo en otro programa, «Actualizar» lo vuelve a leer del disco (la primera vez el navegador pide permiso). La imagen conserva lugar, ancho, giro y recorte.'
-        : 'Este navegador no deja volver a leer un archivo por su cuenta: «Actualizar» pide elegir el archivo editado. La imagen conserva lugar, ancho, giro y recorte.'),
+        ? 'Si editas el archivo en otro programa, «Actualizar» lo vuelve a leer del disco (la primera vez el navegador pide permiso). Conserva lugar, ancho, giro y recorte.'
+        : 'Este navegador no deja volver a leer un archivo por su cuenta: «Actualizar» pide elegir el archivo editado. Conserva lugar, ancho, giro y recorte.'),
     );
-    const c = imageCrop(img);
-    const set = (patch, final) => {
-      const hist = app.history;
-      if (!final && !hist.anchor) hist.begin();
-      // siempre desde la imagen tal como estaba al abrir el panel
-      const next = mapShapes(hist.anchor || hist.doc, [img.id], () => cropImage(img, patch));
-      if (!final) return hist.preview(next);
-      if (hist.anchor) {
-        hist.preview(next);
-        hist.end();
-      } else hist.commit(next);
-      this.render(); // el próximo lado parte del recorte recién aplicado
-    };
+    const c = { l: 0, t: 0, r: 0, b: 0, ...(t.crop || {}) };
     const side = (label, k) =>
-      row(label, ...slider({ min: 0, max: 95, value: Math.round(c[k] * 100), fmt: (v) => `${v} %`, oninput: (v) => set({ [k]: v / 100 }, false), onchange: (v) => set({ [k]: v / 100 }, true) }));
+      row(label, ...slider({ min: 0, max: 95, value: Math.round(c[k] * 100), fmt: (v) => `${v} %`, oninput: (v) => app.cropImageTarget(id, { [k]: v / 100 }, false), onchange: (v) => app.cropImageTarget(id, { [k]: v / 100 }, true) }));
     const cropped = c.l || c.t || c.r || c.b;
     const cropSec = sec(
-      'Imagen · recorte',
+      `${what} · recorte`,
       side('Izquierda', 'l'),
       side('Derecha', 'r'),
       side('Arriba', 't'),
       side('Abajo', 'b'),
-      h('div', { class: 'grid-btns two' }, Object.assign(btn('Quitar recorte', () => set({ l: 0, t: 0, r: 0, b: 0 }, true)), { disabled: !cropped })),
-      h('p', { class: 'hint' }, 'Porcentaje de la imagen que se oculta por cada lado (de la imagen, aunque esté girada). Lo visible no se mueve y el archivo queda entero: el recorte se puede cambiar o quitar después.'),
+      h('div', { class: 'grid-btns one' }, Object.assign(btn('Quitar recorte', () => app.cropImageTarget(id, { l: 0, t: 0, r: 0, b: 0 }, true)), { disabled: !cropped })),
+      h('p', { class: 'hint' }, 'Porcentaje de la imagen que se oculta por cada lado. Lo visible no se mueve y el archivo queda entero: el recorte se puede cambiar o quitar después.'),
     );
-    return [linkSec, cropSec];
+    return [cropSec, linkSec];
   }
 
   /** Propiedades de texto comunes a varios textos seleccionados (se aplican a todos). */
@@ -990,10 +982,19 @@ export class Panels {
     const app = this.app;
     const images = this.doc.layers.filter((l) => l.kind === 'image');
     this.imageHist = null;
+    // un objeto imagen seleccionado (pegado o importado en Canvas): recorte y vínculo
+    const selShapes = app.editor.selectedShapes();
+    if (selShapes.length === 1 && selShapes[0].type === 'image') {
+      return [
+        h('p', { class: 'hint target' }, `Imagen «${selShapes[0].name || 'imagen'}» seleccionada.`),
+        ...this.imageSections(selShapes[0].id),
+        sec('', h('p', { class: 'hint' }, 'Los ajustes de tono (exposición, contraste, color…) son para capas de imagen raster; la transparencia de este objeto está en la barra de arriba (Opac.) y en Estilo.')),
+      ];
+    }
     if (!images.length) {
       return sec(
-        'Ajustes de imagen',
-        h('p', { class: 'hint' }, 'Importa o pega una imagen (foto, ortofoto, satelital, mapa escaneado, GeoTIFF RGB) para ajustar aquí su exposición, brillo, contraste, color y nitidez. Los ajustes no modifican el archivo original.'),
+        'Imagen',
+        h('p', { class: 'hint' }, 'Selecciona una imagen en el lienzo (herramienta Selección) para recortarla o actualizarla a la última versión de su archivo. Importa o pega una imagen (foto, ortofoto, satelital, mapa escaneado, GeoTIFF RGB) para ajustar aquí su exposición, brillo, contraste, color y nitidez.'),
       );
     }
     const sel = app.editor.imageSel;
@@ -1132,6 +1133,7 @@ export class Panels {
 
     return [
       head,
+      ...this.imageSections(id),
       presets,
       ...sliders,
       sec('', h('p', { class: 'hint' }, 'Los ajustes no destruyen el original: se guardan en el proyecto con la capa y se aplican en pantalla, en el layout y al exportar. Doble toque en un deslizador lo devuelve a 0. La transparencia es la opacidad de la capa (también en la pestaña Capas, junto al modo de fusión).')),
