@@ -19,7 +19,7 @@ import { askChoice, askConfirm, askForm, askText } from './ui/dialog.js';
 import { DASHES, defaultStyle, embedImageHrefs, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
-import { makeImage, relinkImage, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
+import { makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, pickFiles, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
@@ -739,6 +739,12 @@ class App {
       return [wrap, off];
     };
     items.push(h('span', { class: 'pb-head' }, sel.length ? `${sel.length} sel.` : 'Nuevo'));
+    // una imagen (objeto, o capa de imagen elegida en el lienzo): opacidad, recorte y vínculo
+    const imgId = sel.length === 1 && sel[0].type === 'image' ? sel[0].id : !sel.length && ed.tool === 'select' ? ed.imageSel : null;
+    if (imgId && this.imageTarget(imgId)) {
+      this.imagePropbar(bar, imgId, items);
+      return;
+    }
     // solo textos seleccionados: opciones de texto en lugar de trazo/relleno
     if (sel.length && sel.every((s) => s.type === 'text')) {
       this.textPropbar(bar, sel, items, st);
@@ -797,6 +803,34 @@ class App {
   }
 
   /** Barra superior para una selección que son solo textos. */
+  /** Barra de arriba con una imagen seleccionada: su nombre, recorte y vínculo (en la pestaña Imagen). */
+  imagePropbar(bar, id, items) {
+    const t = this.imageTarget(id);
+    const open = () => {
+      this.panels.show('image');
+      document.getElementById('app').classList.remove('panel-hidden');
+    };
+    const c = t.crop;
+    items[0].textContent = t.kind === 'shape' ? 'Imagen' : 'Capa imagen';
+    items.push(h('span', { class: 'pb-l' }, t.name || 'imagen'), h('span', { class: 'pb-sep' }));
+    if (t.kind === 'shape') {
+      const opv = Math.round((t.shape.style?.opacity ?? 1) * 100);
+      const op = h('input', { type: 'number', class: 'pb-num pb-pct', min: 0, max: 100, step: 5, value: opv, 'data-tip': 'Opacidad de la imagen (%)' });
+      op.addEventListener('change', () => {
+        const v = Math.max(0, Math.min(100, Number(op.value)));
+        if (Number.isFinite(v)) this.editStyle({ opacity: v / 100 }, true);
+      });
+      popSlider(op, { min: 0, max: 100, step: 1, get: () => Number(op.value) || opv, oninput: (v) => this.editStyle({ opacity: v / 100 }, false), onchange: (v) => this.editStyle({ opacity: v / 100 }, true), onclose: () => setTimeout(() => this.renderPropbar(), 0), cls: 'pb' });
+      items.push(h('span', { class: 'pb-l' }, 'Opac.'), op, h('span', { class: 'pb-u' }, '%'), h('span', { class: 'pb-sep' }));
+    }
+    items.push(
+      h('button', { class: `pb-btn pb-wide${c ? ' pb-on' : ''}`, 'data-tip': 'Recortar la imagen por cada lado (pestaña Imagen)', onclick: open }, c ? '✂ Recorte…' : '✂ Recortar…'),
+      h('button', { class: 'pb-btn pb-wide', 'data-tip': t.link ? `Cargar la última versión de ${t.link.name}` : 'Sin archivo vinculado: elegir uno', onclick: () => (t.link ? this.refreshImageLink(id) : this.replaceImageFile(id)) }, t.link ? '⟳ Actualizar vínculo' : '⟳ Vincular archivo…'),
+      h('button', { class: 'pb-btn pb-wide', 'data-tip': 'Reemplazar por otro archivo', onclick: () => this.replaceImageFile(id) }, 'Reemplazar…'),
+    );
+    bar.replaceChildren(...items);
+  }
+
   textPropbar(bar, texts, items, st) {
     const t = texts[0];
     const ids = texts.map((x) => x.id);
@@ -2894,34 +2928,93 @@ class App {
   }
 
   /**
-   * Cambia el archivo de la imagen `id` por `file` (versión nueva o reemplazo):
-   * queda en el mismo lugar, con el mismo ancho, giro y recorte. Se deshace con Ctrl+Z.
+   * Imagen a la que se aplican vínculo y recorte: un objeto imagen (id de forma)
+   * o una capa de imagen raster (id de capa). → { kind, link, crop, fileId, name } o null.
+   */
+  imageTarget(id) {
+    const shape = this.imageShape(id);
+    if (shape) return { kind: 'shape', id, shape, link: shape.link, crop: shape.crop || null, fileId: shape.fileId, name: shape.name };
+    const layer = this.history.doc.layers.find((l) => l.id === id && l.kind === 'image');
+    if (layer) return { kind: 'layer', id, layer, link: layer.settings.link, crop: layer.settings.crop || null, fileId: layer.settings.fileId, name: layer.name };
+    return null;
+  }
+
+  /** Cambia el recorte de una imagen (objeto o capa) sin moverla. `final`: entra al historial. */
+  cropImageTarget(id, patch, final) {
+    const hist = this.history;
+    if (!final && !hist.anchor) hist.begin();
+    const base = hist.anchor || hist.doc;
+    let next = base;
+    const shape = allTopShapes(base, { visibleOnly: false }).find((x) => x.shape.id === id && x.shape.type === 'image')?.shape;
+    if (shape) next = mapShapes(base, [id], () => cropImage(shape, patch));
+    else {
+      const layer = base.layers.find((l) => l.id === id && l.kind === 'image');
+      const img = layer && imageRect(layer);
+      if (!img) return;
+      const r = cropBounds([img.x0, img.y0, img.x1, img.y1], layer.settings.crop, patch);
+      next = updateLayer(base, id, (l) => {
+        const settings = { ...l.settings, bounds: r.bounds };
+        if (r.crop) settings.crop = r.crop;
+        else delete settings.crop;
+        return { ...l, settings };
+      });
+    }
+    if (!final) return hist.preview(next);
+    if (hist.anchor) {
+      hist.preview(next);
+      hist.end();
+    } else hist.commit(next);
+    this.panels.render();
+  }
+
+  /**
+   * Cambia el archivo de la imagen `id` (objeto o capa) por `file` —versión
+   * nueva o reemplazo—: queda en el mismo lugar, con el mismo ancho, giro y
+   * recorte. Se deshace con Ctrl+Z.
    */
   async swapImageFile(id, file, { handle = null, link = undefined, verb = 'actualizada' } = {}) {
-    const shape = this.imageShape(id);
-    if (!shape) return;
-    let bmp;
+    const t = this.imageTarget(id);
+    if (!t) return;
+    let bitmap;
     try {
-      bmp = await createImageBitmap(file);
+      bitmap = await createImageBitmap(file);
     } catch {
       return this.message(`No se pudo leer «${file.name || 'la imagen'}» como imagen (PNG, JPG o WebP).`, 6000);
     }
-    const { width, height } = bmp;
-    bmp.close?.();
+    const { width, height } = bitmap;
     const fileId = newId('F');
-    const rec = { kind: 'image', name: file.name || shape.name, format: 'bitmap', mime: file.type || 'image/png', buffer: await file.arrayBuffer(), bounds: [0, 0, 1, 1] };
-    await saveFile(fileId, rec);
-    await this.registerImageHref(fileId, rec);
-    const old = shape.link ? await getDocKey(`link:${shape.fileId}`) : null;
-    const h = handle || (link !== null ? old : null);
-    if (h) await putDocKey(`link:${fileId}`, h);
-    const extra = link === null ? {} : { link: link || (file.name ? { name: file.name, modified: file.lastModified || 0 } : shape.link) };
-    const next = relinkImage(shape, fileId, width, height, extra);
-    if (link === null) delete next.link;
-    this.history.commit(mapShapes(this.history.doc, [id], () => next));
+    const newLink = link === null ? null : link || (file.name ? { name: file.name, modified: file.lastModified || 0 } : t.link || null);
+    const old = t.link ? await getDocKey(`link:${t.fileId}`) : null;
+    const hnd = handle || (link !== null ? old : null);
+    if (hnd) await putDocKey(`link:${fileId}`, hnd);
+    const rec = { kind: 'image', name: file.name || t.name, format: 'bitmap', mime: file.type || 'image/png', buffer: await file.arrayBuffer(), bounds: [0, 0, 1, 1] };
+    let next;
+    if (t.kind === 'shape') {
+      bitmap.close?.();
+      await saveFile(fileId, rec);
+      await this.registerImageHref(fileId, rec);
+      const s = relinkImage(t.shape, fileId, width, height, newLink ? { link: newLink } : {});
+      if (!newLink) delete s.link;
+      next = mapShapes(this.history.doc, [id], () => s);
+    } else {
+      const img = imageRect(t.layer);
+      const vis = img ? [img.x0, img.y0, img.x1, img.y1] : t.layer.settings.bounds;
+      if (!vis) return this.message('El archivo de esta imagen no está cargado: no se sabe dónde ubicar la versión nueva.', 6000);
+      const bounds = relinkBounds(vis, t.crop, width, height);
+      rec.bounds = fullBounds(bounds, t.crop);
+      await saveFile(fileId, rec);
+      imageFiles.set(fileId, { bitmap, x0: rec.bounds[0], y0: rec.bounds[1], x1: rec.bounds[2], y1: rec.bounds[3] });
+      next = updateLayer(this.history.doc, id, (l) => {
+        const settings = { ...l.settings, fileId, bounds };
+        if (newLink) settings.link = newLink;
+        else delete settings.link;
+        return { ...l, settings };
+      });
+    }
+    this.history.commit(next);
     this.editor.changed();
     this.panels.render();
-    this.message(`Imagen «${next.name}» ${verb}${next.link ? ` · vinculada a ${next.link.name}` : ''} · Ctrl+Z la deshace`, 5000);
+    this.message(`Imagen «${t.name}» ${verb}${newLink ? ` · vinculada a ${newLink.name}` : ''} · Ctrl+Z la deshace`, 5000);
   }
 
   /**
@@ -2930,20 +3023,20 @@ class App {
    * iPad, o una imagen arrastrada) pide elegir el archivo otra vez.
    */
   async refreshImageLink(id) {
-    const shape = this.imageShape(id);
-    if (!shape) return;
-    const handle = await getDocKey(`link:${shape.fileId}`);
+    const t = this.imageTarget(id);
+    if (!t) return;
+    const handle = await getDocKey(`link:${t.fileId}`);
     if (handle?.getFile) {
       try {
         const opts = { mode: 'read' };
         if ((await handle.queryPermission?.(opts)) !== 'granted' && (await handle.requestPermission?.(opts)) !== 'granted') throw new Error('sin permiso');
         const file = await handle.getFile();
-        if (shape.link?.modified && file.lastModified === shape.link.modified) return this.message(`«${file.name}» no ha cambiado: la imagen ya es la última versión.`, 4000);
+        if (t.link?.modified && file.lastModified === t.link.modified) return this.message(`«${file.name}» no ha cambiado: la imagen ya es la última versión.`, 4000);
         return this.swapImageFile(id, file, { handle });
       } catch (e) {
-        this.message(`No se pudo leer «${shape.link?.name || 'el archivo'}» (${e?.message || 'movido o borrado'}): elígelo de nuevo.`, 6000);
+        this.message(`No se pudo leer «${t.link?.name || 'el archivo'}» (${e?.message || 'movido o borrado'}): elígelo de nuevo.`, 6000);
       }
-    }
+    } else if (t.link) this.message(`Elige la versión nueva de «${t.link.name}»`, 4000);
     return this.replaceImageFile(id, { verb: 'actualizada' });
   }
 

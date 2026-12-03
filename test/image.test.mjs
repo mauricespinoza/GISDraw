@@ -5,7 +5,7 @@
  *   node test/image.test.mjs
  */
 
-import { makeImage, imageCorners, imageCrop, cropImage, relinkImage, translateShape, rotateShape, scaleShape, shapeBBox } from '../src/vector.js';
+import { makeImage, imageCorners, imageCrop, cropImage, relinkImage, cropBounds, fullBounds, relinkBounds, translateShape, rotateShape, scaleShape, shapeBBox } from '../src/vector.js';
 import { shapeToSvg, imageHrefs, embedImageHrefs } from '../src/style.js';
 import { shapeTouchesBox } from '../src/hit.js';
 import { newDocument, addShapes, removeShapes } from '../src/doc.js';
@@ -86,6 +86,16 @@ const same = relinkImage(img, 'F3', 800, 400);
 ok(near(shapeBBox(same).h, 100), 'misma proporción: mismo marco');
 const rlc = relinkImage(cr, 'F4', 200, 100);
 ok(near(shapeBBox(rlc).h, 50) && imageCrop(rlc).l === 0.25, 'con recorte: lo respeta');
+
+// capas de imagen raster: límites visibles + recorte
+const nearB = (a, e) => a.every((v, i) => near(v, e[i]));
+let cb = cropBounds([0, 0, 200, 100], null, { l: 0.25, t: 0.5 });
+ok(nearB(cb.bounds, [50, 0, 200, 50]) && cb.crop.l === 0.25 && cb.crop.t === 0.5, 'capa: recortar izq. y arriba (norte) achica lo visible en su lugar');
+ok(nearB(fullBounds(cb.bounds, cb.crop), [0, 0, 200, 100]), 'capa: los límites del archivo entero se recuperan');
+const cb2 = cropBounds(cb.bounds, cb.crop, { l: 0, t: 0, r: 0, b: 0 });
+ok(nearB(cb2.bounds, [0, 0, 200, 100]) && cb2.crop === null, 'capa: quitar el recorte vuelve a la imagen entera');
+ok(nearB(relinkBounds([0, 0, 200, 100], null, 400, 400), [0, -100, 200, 100]), 'capa: archivo nuevo más alto crece hacia abajo, arriba fijo');
+ok(nearB(relinkBounds(cb.bounds, cb.crop, 200, 100), cb.bounds), 'capa: misma proporción con recorte: mismo marco');
 
 console.log(`${pass} comprobaciones OK${fail ? `, ${fail} FALLOS` : ''}`);
 if (fail) process.exit(1);
