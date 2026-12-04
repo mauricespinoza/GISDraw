@@ -287,8 +287,8 @@ tramo con Supr, Supr, Supr. Elegir otro nodo reinicia la dirección.
 
 | Tecla | Herramienta |
 |---|---|
-| V | Selección (mover, escalar con 8 manejadores, girar; Alt+arrastre duplica, con Alt y Mayús pulsados en cualquier orden, antes o durante el arrastre; Mayús restringe) |
-| A | Nodos (mover nodos y manejadores Bézier, **doble clic en un nodo (PC) o doble toque (lápiz, dedo) cambia esquina ↔ curva**, también Alt+clic; doble clic sobre el trazo inserta un nodo) |
+| V | Selección (Mayús + clic suma o quita objetos de la selección y Mayús + marco o lazo los agrega; mover, escalar con 8 manejadores, girar; Alt+arrastre duplica, con Alt y Mayús pulsados en cualquier orden, antes o durante el arrastre; Mayús restringe) |
+| A | Nodos (mover nodos y manejadores Bézier, **doble clic en un nodo (PC) o doble toque (lápiz, dedo) cambia esquina ↔ curva**, también Alt+clic; doble clic sobre el trazo inserta un nodo; Mayús + clic suma o quita formas de la selección) |
 | Q / Mayús+V | Lazo |
 | P | Pluma / línea (clic = vértice, arrastre = curva; **las manijas Bézier se ven mientras se dibuja** —las del último nodo más vivas— y el tramo elástico ya sale curvo) |
 | | **Continuar una línea**: con la línea seleccionada (la que se acaba de dibujar lo está), la **Pluma** (P) o el **Lápiz** (B) la siguen si se toca su **último nodo** —o el primero, y entonces crece por ese lado— con el mouse o el lápiz y se sigue dibujando (clic para agregar nodos y Enter para terminar con la pluma; arrastre con el lápiz). Es la misma línea (mismo estilo y atributos), un solo deshacer, y con Move Joined los nodos nuevos que caen sobre otra línea se comparten con ella. Una línea **sin seleccionar** no se continúa: tocar su extremo empieza una línea nueva que comparte ese vértice, como siempre |
