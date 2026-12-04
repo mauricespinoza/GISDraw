@@ -56,6 +56,24 @@ export function defaultLabels() {
     upper: false,
     background: false,
     backgroundColor: '#ffffff',
+    // tipo de etiqueta: 'standard' (campos o plantilla) | 'geochron' (edad ± error en caja)
+    style: 'standard',
+    ageField: '',
+    errField: '',
+    ageDec: '', // '' = como viene en el dato
+    errDec: '',
+    ageUnit: '', // p. ej. "Ma"
+    colorFromSymbol: false, // texto del color del punto
+    box: true,
+    boxColor: '#ffffff',
+    boxOpacity: 1,
+    boxBorder: false,
+    boxBorderColor: '#111827',
+    leader: true,
+    leaderColor: '#111827',
+    leaderFromText: false,
+    leaderWidth: 0.25, // mm
+    offsets: {}, // id del objeto -> [dx, dy] mm: centro de la caja movida a mano
   };
 }
 

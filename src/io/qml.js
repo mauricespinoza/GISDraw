@@ -772,6 +772,14 @@ export function labelExpression(cfg) {
   const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
   const text = (f) => `coalesce(to_string(${qgisField(f)}), '')`;
   const wrap = (e) => (cfg.upper ? `upper(${e})` : e);
+  if (cfg.style === 'geochron') {
+    if (!cfg.ageField) return null;
+    const val = (f, dec) => (dec !== '' && dec != null ? `format_number(${qgisField(f)}, ${Number(dec)})` : text(f));
+    const age = val(cfg.ageField, cfg.ageDec);
+    const unit = cfg.ageUnit && String(cfg.ageUnit).trim() ? ` || ${q(' ' + String(cfg.ageUnit).trim())}` : '';
+    const err = cfg.errField ? `if(length(${text(cfg.errField)}) > 0, ' ± ' || ${val(cfg.errField, cfg.errDec)}, '')` : `''`;
+    return { expr: `if(length(${text(cfg.ageField)}) > 0, ${age} || ${err}${unit}, '')` };
+  }
   if (cfg.template && cfg.template.trim()) {
     const parts = cfg.template
       .split(/(\{[^}]+\})/)
@@ -803,6 +811,12 @@ export function labelExpression(cfg) {
   return null;
 }
 
+/** Caja de fondo de QGIS para las etiquetas de geocronología. */
+function geochronBackground(cfg) {
+  if (cfg.style !== 'geochron' || cfg.box === false) return '';
+  return `<background shapeDraw="1" shapeType="0" shapeSizeType="0" shapeSizeX="0.6" shapeSizeY="0.25" shapeSizeUnit="MM" shapeFillColor="${rgba(cfg.boxColor || '#ffffff')}" shapeOpacity="${cfg.boxOpacity ?? 1}" shapeBorderWidth="${cfg.boxBorder ? cfg.leaderWidth ?? 0.25 : 0}" shapeBorderWidthUnit="MM" shapeBorderColor="${rgba(cfg.boxBorderColor || '#111827')}"/>`;
+}
+
 /** `<labeling>` simple de QGIS para la configuración de etiquetas de una capa. */
 export function labelingXml(labelCfg, kind) {
   if (!labelCfg?.enabled) return '';
@@ -815,7 +829,7 @@ export function labelingXml(labelCfg, kind) {
     labelCfg.fontWeight >= 700 ? 75 : 50
   }" fontItalic="${labelCfg.italic ? 1 : 0}" textColor="${rgba(labelCfg.color)}"><text-buffer bufferDraw="${labelCfg.halo ? 1 : 0}" bufferSize="${
     labelCfg.haloWidth
-  }" bufferSizeUnits="MM" bufferColor="${rgba(labelCfg.haloColor)}"/></text-style><placement placement="${
+  }" bufferSizeUnits="MM" bufferColor="${rgba(labelCfg.haloColor)}"/>${geochronBackground(labelCfg)}</text-style><placement placement="${
     kind === 'line' ? (labelCfg.placement === 'curved' || labelCfg.placement === 'auto' ? 3 : 2) : kind === 'polygon' ? 1 : labelCfg.placement === 'over' ? 1 : 0
   }"/></settings></labeling>`;
 }
