@@ -27,6 +27,7 @@ import { download } from '../io/store.js';
 import { askConfirm, askText } from './dialog.js';
 import { loadScript } from '../io/loader.js';
 import { isGisLayer } from '../mode.js';
+import { mmToPx, pngWithDpi, rasterGridSize, rasterizeSvg, sizeProblem } from '../io/imageExport.js';
 
 /** Codifica un canvas a data URL sin bloquear: toBlob (PNG, o JPEG si es opaco) y lectura asíncrona. */
 function encodeCanvas(canvas, opaque) {
@@ -723,8 +724,8 @@ export class LayoutEditor {
     const hit = this.rasterCache.get(key);
     if (hit) return hit;
     // hasta 9 000 px por lado (A0 a 200 dpi, A3 a 600 dpi)
-    const wpx = Math.max(50, Math.min(MAX_RASTER_PX, Math.round((g.fw / 25.4) * dpi)));
-    const hpx = Math.max(50, Math.min(MAX_RASTER_PX, Math.round((g.fh / 25.4) * dpi)));
+    // una sola escala para ancho y alto: el raster cubre el marco sin estirarse
+    const { w: wpx, h: hpx } = rasterGridSize(g.fw, g.fh, dpi, { maxSide: MAX_RASTER_PX });
     const v = new View(wpx, hpx);
     v.cx = (ext.minX + ext.maxX) / 2;
     v.cy = (ext.minY + ext.maxY) / 2;
@@ -1148,16 +1149,14 @@ export class LayoutEditor {
       this.app.message('Script de Illustrator descargado: en Illustrator, Archivo → Scripts → Otro script… y elige el archivo. Crea una capa por cada capa de la lámina.', 9000);
       return;
     } else if (kind === 'png') {
-      const scale = L.dpi / 25.4;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(geometry.W * scale);
-      canvas.height = Math.round(geometry.H * scale);
-      const img = new Image();
-      img.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-      await img.decode();
-      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(img.src);
-      canvas.toBlob((b) => download(b, `${name}.png`), 'image/png');
+      const wPx = mmToPx(geometry.W, L.dpi);
+      const hPx = mmToPx(geometry.H, L.dpi);
+      const tooBig = sizeProblem(wPx, hPx);
+      if (tooBig) throw new Error(tooBig);
+      const canvas = await rasterizeSvg(svg, wPx, hPx);
+      const raw = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+      if (!raw) throw new Error('No se pudo codificar la imagen PNG');
+      download(new Blob([pngWithDpi(new Uint8Array(await raw.arrayBuffer()), L.dpi)], { type: 'image/png' }), `${name}.png`, 'image/png');
     } else if (kind === 'pdf') {
       await loadScript('vendor/jspdf.umd.min.js');
       await loadScript('vendor/svg2pdf.umd.min.js');

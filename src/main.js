@@ -3466,7 +3466,7 @@ class App {
   }
 
   async exportImage(rect, { format, dpi, quality = 92, background = 'white' }) {
-    const { IMAGE_FORMATS, buildTiff, jpegWithDpi, mmToPx, pngWithDpi } = await import('./io/imageExport.js');
+    const { IMAGE_FORMATS, buildTiff, jpegWithDpi, mmToPx, pngWithDpi, rasterizeSvg } = await import('./io/imageExport.js');
     const fmt = IMAGE_FORMATS[format];
     const transparent = fmt.alpha && background === 'transparent';
     this.message(`Generando imagen ${format.toUpperCase()} a ${dpi} dpi…`, 0);
@@ -3474,24 +3474,8 @@ class App {
       const { svg, geometry } = await this.layout.renderRegion(rect, { dpi, transparent });
       const wPx = mmToPx(geometry.W, dpi);
       const hPx = mmToPx(geometry.H, dpi);
-      const canvas = document.createElement('canvas');
-      canvas.width = wPx;
-      canvas.height = hPx;
-      const ctx = canvas.getContext('2d', { willReadFrequently: format === 'tiff' });
-      if (!ctx || canvas.width !== wPx) throw new Error('El navegador no pudo crear una imagen tan grande: baja los dpi');
-      if (!transparent) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, wPx, hPx);
-      }
-      const img = new Image();
-      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-      try {
-        img.src = url;
-        await img.decode();
-        ctx.drawImage(img, 0, 0, wPx, hPx);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      const canvas = await rasterizeSvg(svg, wPx, hPx, { background: transparent ? null : '#ffffff', willReadFrequently: format === 'tiff' });
+      const ctx = canvas.getContext('2d');
       let blob;
       if (format === 'tiff') {
         blob = buildTiff({ width: wPx, height: hPx, dpi, alpha: transparent, readRows: (y, n) => ctx.getImageData(0, y, wPx, n).data });

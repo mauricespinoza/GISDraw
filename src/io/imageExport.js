@@ -29,6 +29,58 @@ export function sizeProblem(wPx, hPx) {
   return '';
 }
 
+/**
+ * Tamaño en píxeles del raster (mapa base, relieve, imagen) de un marco de
+ * `wMm` × `hMm` a `dpi`, con UNA sola escala para los dos lados: si hay que
+ * achicarlo (más de `maxSide` px por lado) o agrandarlo (menos de `minSide` px
+ * en el lado corto) se hace en proporción, para que el raster cubra el marco
+ * sin estirarse. (Recortar cada lado por separado lo deformaba: un A0 a 300 dpi
+ * quedaba de 9000 × 9000 px y el mapa salía aplastado.)
+ */
+export function rasterGridSize(wMm, hMm, dpi, { maxSide = 9000, minSide = 50 } = {}) {
+  const w0 = Math.max(1e-6, (wMm / 25.4) * dpi);
+  const h0 = Math.max(1e-6, (hMm / 25.4) * dpi);
+  let k = Math.min(1, maxSide / w0, maxSide / h0);
+  if (Math.min(w0, h0) * k < minSide) k = Math.min(minSide / Math.min(w0, h0), maxSide / Math.max(w0, h0));
+  return { w: Math.max(1, Math.round(w0 * k)), h: Math.max(1, Math.round(h0 * k)) };
+}
+
+/** El SVG con su ancho y alto en píxeles exactos (sin tocar el viewBox): el navegador lo dibuja a ese tamaño, sin reescalar. */
+export function svgAtPixelSize(svg, wPx, hPx) {
+  return svg.replace(/<svg\b([^>]*)>/, (tag, attrs) => {
+    const rest = attrs.replace(/\s(?:width|height)="[^"]*"/g, '');
+    return `<svg width="${wPx}" height="${hPx}"${rest}>`;
+  });
+}
+
+/**
+ * Dibuja un SVG (con viewBox) en un canvas de `wPx` × `hPx` sin deformarlo.
+ * `background`: color de fondo, o null para dejarlo transparente.
+ * @returns {Promise<HTMLCanvasElement>}
+ */
+export async function rasterizeSvg(svg, wPx, hPx, { background = '#ffffff', willReadFrequently = false } = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.width = wPx;
+  canvas.height = hPx;
+  const ctx = canvas.getContext('2d', { willReadFrequently });
+  if (!ctx || canvas.width !== wPx || canvas.height !== hPx) throw new Error('El navegador no pudo crear una imagen tan grande: baja los dpi');
+  if (background) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, wPx, hPx);
+  }
+  const img = new Image();
+  const url = URL.createObjectURL(new Blob([svgAtPixelSize(svg, wPx, hPx)], { type: 'image/svg+xml' }));
+  try {
+    img.src = url;
+    await img.decode();
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, wPx, hPx);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return canvas;
+}
+
 /* ------------------------------------------------------------------- PNG */
 
 let crcTable = null;

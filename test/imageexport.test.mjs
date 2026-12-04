@@ -4,7 +4,7 @@
  *   node test/imageexport.test.mjs
  */
 
-import { buildTiff, jpegWithDpi, mmToPx, pngWithDpi, sizeProblem } from '../src/io/imageExport.js';
+import { buildTiff, jpegWithDpi, mmToPx, pngWithDpi, rasterGridSize, sizeProblem, svgAtPixelSize } from '../src/io/imageExport.js';
 
 let pass = 0;
 let fail = 0;
@@ -102,6 +102,29 @@ for (const alpha of [false, true]) {
   const o = jpegWithDpi(jpg, 300);
   ok(o[13] === 1 && (o[14] << 8 | o[15]) === 300 && (o[16] << 8 | o[17]) === 300, '300 dpi en JFIF');
   ok(jpg[13] === 0 && jpegWithDpi(new Uint8Array([1, 2, 3, 4]), 300).length === 4, 'el original no se toca; sin JFIF no cambia');
+}
+
+/* ---- raster del marco: una sola escala, sin deformar */
+{
+  const ratio = (r) => r.w / r.h;
+  const a0 = rasterGridSize(1189, 841, 300, { maxSide: 9000 }); // 14 043 × 9 933 px sin límite
+  ok(a0.w === 9000 && Math.abs(ratio(a0) - 1189 / 841) < 1e-3, `A0 a 300 dpi se achica en proporción (${a0.w} × ${a0.h})`);
+  const tall = rasterGridSize(200, 2000, 600, { maxSide: 9000 });
+  ok(tall.h === 9000 && Math.abs(ratio(tall) - 0.1) < 1e-3, 'franja vertical: se achica en proporción');
+  const thin = rasterGridSize(500, 5, 72); // 1417 × 14 px: el lado corto sube a 50 en proporción
+  ok(thin.h === 50 && Math.abs(ratio(thin) - 100) < 1, `franja delgada: se agranda en proporción (${thin.w} × ${thin.h})`);
+  const a4 = rasterGridSize(210, 297, 300);
+  ok(a4.w === 2480 && a4.h === 3508, 'A4 a 300 dpi: sin cambios');
+  const extreme = rasterGridSize(10000, 1, 300, { maxSide: 9000 });
+  ok(extreme.w <= 9000 && extreme.h >= 1, 'proporción extrema: nunca pasa del máximo');
+}
+
+/* ---- SVG a tamaño en píxeles */
+{
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="123.4mm" height="56.7mm" viewBox="0 0 123.4 56.7"><rect width="10" height="5"/></svg>';
+  const o = svgAtPixelSize(svg, 1458, 670);
+  ok(o.startsWith('<svg width="1458" height="670" xmlns=') && o.includes('viewBox="0 0 123.4 56.7"'), 'ancho y alto en px, viewBox intacto');
+  ok(o.includes('<rect width="10" height="5"/>'), 'solo cambia la etiqueta raíz');
 }
 
 console.log(`${pass} comprobaciones OK${fail ? `, ${fail} FALLOS` : ''}`);
