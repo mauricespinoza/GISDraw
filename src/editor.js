@@ -1652,6 +1652,11 @@ export class Editor {
       }
     }
     const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
+    // Mayús + clic (o «Añadir a selección»): suma o quita la forma; en el vacío no se pierde la selección
+    if (e.shiftKey || this.addMode) {
+      if (hit) this.toggleSel(hit.shape.id);
+      return;
+    }
     // con varias seleccionadas, tocar una de ellas no deshace la selección (el doble clic inserta un nodo compartido)
     if (hit && this.selection.size > 1 && this.selection.has(hit.shape.id)) return;
     this.setSelection(hit ? [hit.shape.id] : []);
@@ -2592,6 +2597,8 @@ export class Editor {
   onDoubleClick(e) {
     const sp = this.screenPoint(e);
     if (this.draft && (this.tool === 'pen' || this.tool === 'polygon')) return; // lo resuelve penDown
+    // Mayús + dos clics seguidos es selección múltiple, no un doble clic: no reducir la selección
+    if (e.shiftKey && (this.tool === 'select' || this.tool === 'node')) return;
     const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));
     if (!hit) return;
     if (hit.shape.type === 'group' && this.tool === 'select' && this.enterGroup(hit.shape)) return;
