@@ -962,7 +962,74 @@ export class Panels {
           }),
         ),
         check('Etiquetar esta capa', c.enabled, (v) => set({ enabled: v })),
+        row(
+          'Tipo',
+          select({ standard: 'Estándar (campos o plantilla)', geochron: 'Geocronología (edad ± error)' }, c.style || 'standard', (v) =>
+            set(v === 'geochron' ? { style: v, enabled: true, ...this.guessGeochronFields(layer, c) } : { style: v }),
+          ),
+        ),
       ),
+      ...(c.style === 'geochron' ? this.geochronSections(layer, c, set, sample) : this.standardLabelSections(layer, c, set, fields, addField, sample, preview)),
+    ];
+  }
+
+  /** Campos de edad y de error adivinados por el nombre (edad, age, ma…; error, err, 2s, ±…). */
+  guessGeochronFields(layer, c) {
+    const names = Object.keys(fieldChoices(layer)).filter((f) => !f.startsWith('$'));
+    const find = (re) => names.find((f) => re.test(f)) || '';
+    const errField = c.errField || find(/(^|_)(err|error|sd|sigma|2s|2σ|1s|unc)|±/i);
+    const ageField = c.ageField || names.find((f) => f !== errField && /(edad|age|^ma$|_ma$|ma_)/i.test(f)) || '';
+    return { ageField, errField };
+  }
+
+  geochronSections(layer, c, set, sample) {
+    const fields = { '': '— elegir campo —', ...fieldChoices(layer) };
+    const decs = { '': 'Como viene', 0: '0', 1: '1', 2: '2', 3: '3' };
+    const nMoved = Object.keys(c.offsets || {}).length;
+    const preview = sample ? labelText(sample, c) : '';
+    return [
+      sec(
+        'Edad y error',
+        row('Campo edad', select(fields, c.ageField, (v) => set({ ageField: v }))),
+        row('Campo error', select({ ...fields, '': '— sin error —' }, c.errField, (v) => set({ errField: v }))),
+        row('Decimales', select(decs, String(c.ageDec ?? ''), (v) => set({ ageDec: v })), select(decs, String(c.errDec ?? ''), (v) => set({ errDec: v }))),
+        row('Unidad', text(c.ageUnit, (v) => set({ ageUnit: v }), 'p. ej. Ma')),
+        h('p', { class: 'hint target' }, sample ? `Vista previa (${sample.name || 'objeto'}): ${preview || '(sin edad)'}` : 'Sin objetos para la vista previa.'),
+      ),
+      sec(
+        'Tipografía',
+        row('Fuente', select(FONTS, c.fontFamily, (v) => set({ fontFamily: v }))),
+        row('Tamaño (pt)', num(c.fontSize, (v) => set({ fontSize: v }), { step: 0.5, min: 2, slide: [2, 72], log: true })),
+        row('Estilo', check('Negrita', c.fontWeight >= 600, (v) => set({ fontWeight: v ? 700 : 400 })), check('Cursiva', c.italic, (v) => set({ italic: v }))),
+        row('Color', color(c.color, (v) => set({ color: v }, false), (v) => set({ color: v }))),
+        check('Color del símbolo de cada punto', c.colorFromSymbol, (v) => set({ colorFromSymbol: v })),
+      ),
+      sec(
+        'Caja',
+        row('Fondo', check('Caja', c.box !== false, (v) => set({ box: v })), color(c.boxColor, (v) => set({ boxColor: v }, false), (v) => set({ boxColor: v }))),
+        row('Opacidad', num(c.boxOpacity, (v) => set({ boxOpacity: v }), { step: 0.05, min: 0, max: 1, slide: [0, 1] })),
+        row('Borde', check('Borde', c.boxBorder, (v) => set({ boxBorder: v })), color(c.boxBorderColor, (v) => set({ boxBorderColor: v }, false), (v) => set({ boxBorderColor: v }))),
+        c.box === false ? row('Halo', check('Activado', c.halo, (v) => set({ halo: v })), color(c.haloColor, (v) => set({ haloColor: v }, false), (v) => set({ haloColor: v }))) : null,
+      ),
+      sec(
+        'Línea guía',
+        check('Línea desde el punto hasta la caja', c.leader, (v) => set({ leader: v })),
+        row('Color', color(c.leaderColor, (v) => set({ leaderColor: v }, false), (v) => set({ leaderColor: v })), check('Igual al texto', c.leaderFromText, (v) => set({ leaderFromText: v }))),
+        row('Grosor (mm)', num(c.leaderWidth, (v) => set({ leaderWidth: v }), { step: 0.05, min: 0.05, slide: [0.05, 1.5] })),
+      ),
+      sec(
+        'Ubicación',
+        row('Separación (mm)', num(c.offset, (v) => set({ offset: v }), { step: 0.2, slide: [0, 10] })),
+        check('Evitar superposición', c.avoidOverlap, (v) => set({ avoidOverlap: v })),
+        row('Visible hasta 1:', num(c.minScale || '', (v) => set({ minScale: v }), { step: 1000, min: 0 })),
+        h('p', { class: 'hint' }, 'Con la herramienta Selección (V), arrastra una caja para moverla: la línea guía la sigue desde el punto. La posición queda guardada en el punto y acompaña al mapa al hacer zoom y en el layout. Las cajas movidas a mano se dibujan siempre.'),
+        nMoved ? row(`${nMoved} movida${nMoved > 1 ? 's' : ''}`, btn('Devolver todas a su lugar', () => set({ offsets: {} }))) : null,
+      ),
+    ];
+  }
+
+  standardLabelSections(layer, c, set, fields, addField, sample, preview) {
+    return [
       sec(
         'Texto de la etiqueta',
         row('Campo', select(fields, c.field, (v) => set({ field: v }))),

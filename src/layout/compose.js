@@ -626,7 +626,7 @@ export function legendEntries(vectors) {
       const cfg = l.labels || {};
       // con simbología por campo, la leyenda lleva el rótulo de la clase
       const cls = l.renderer ? rendererLabel(l.renderer, parent || s) : null;
-      const label = cls || (l.legendField && s.attrs?.[l.legendField]) || (hasLabelSource(cfg) ? labelText(s, { ...cfg, upper: false }) : '') || s.name || l.name;
+      const label = cls || (l.legendField && s.attrs?.[l.legendField]) || (cfg.style !== 'geochron' && hasLabelSource(cfg) ? labelText(s, { ...cfg, upper: false }) : '') || s.name || l.name;
       const order = l.renderer ? classIndex(l.renderer, parent || s) : 0;
       if (!seen.has(key)) seen.set(key, { kind, style: s.style, labels: new Set([label]), order: order < 0 ? 1e6 : order });
       else seen.get(key).labels.add(label);

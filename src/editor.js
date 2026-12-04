@@ -21,6 +21,7 @@
  */
 
 import { imageRect } from './raster/rasterView.js';
+import { setLabelOffset } from './labels.js';
 import { addShapes, allTopShapes, findTopShape, inLockedLayer, layerColor, layerOfShape, mapShapes, removeLayer, removeShapes, replaceShapes } from './doc.js';
 import { frozenPoints, group as groupShapes, setNodesFrozen, splitPath, ungroup as ungroupShapes } from './ops.js';
 import { layoutText, textCorners } from './textLayout.js';
@@ -182,6 +183,10 @@ export class Editor {
     }
     if (this.draft) this.finishDraft(false);
     this.tool = tool;
+    if (this.overLabel) {
+      this.overLabel = false;
+      this.host.style.cursor = '';
+    }
     this.preview = null;
     this.guides = null;
     this.activeNode = null;
@@ -647,6 +652,13 @@ export class Editor {
     if (!d) {
       // hover del lápiz o del ratón: cursor de snapping y línea elástica
       if (e.pointerType === 'touch') return;
+      if (this.tool === 'select') {
+        const over = !!this.labelAt?.(sp);
+        if (over !== !!this.overLabel) {
+          this.overLabel = over;
+          this.host.style.cursor = over ? 'move' : '';
+        }
+      }
       if (DRAW_TOOLS.has(this.tool) || this.tool === 'node') this.updateHover(sp, e.altKey, e.shiftKey);
       else if (this.tool === 'smooth' || this.tool === 'deform') {
         this.hover = { sp, wp: this.view.toWorld(...sp), brush: true };
@@ -782,7 +794,7 @@ export class Editor {
   cancelDrag() {
     const d = this.drag;
     this.drag = null;
-    if (d && ['move', 'scale', 'rotate', 'node', 'bezier'].includes(d.mode)) {
+    if (d && ['move', 'scale', 'rotate', 'node', 'bezier', 'lmove'].includes(d.mode)) {
       if (this.history.anchor) this.history.preview(this.history.anchor);
       this.history.anchor = null;
     }
@@ -980,6 +992,14 @@ export class Editor {
         this.history.preview(replaceShapes(d.base, map));
         return;
       }
+      case 'lmove': {
+        const k = d.hit.mmToPx;
+        if (!d.moved && Math.hypot(sp[0] - d.sp0[0], sp[1] - d.sp0[1]) < 2) return;
+        d.moved = true;
+        const off = [+(d.off0[0] + (sp[0] - d.sp0[0]) / k).toFixed(2), +(d.off0[1] + (sp[1] - d.sp0[1]) / k).toFixed(2)];
+        this.history.preview(setLabelOffset(d.base, d.hit.layerId, d.hit.shapeId, off));
+        return;
+      }
       case 'imove': {
         if (Math.hypot(sp[0] - d.sp0[0], sp[1] - d.sp0[1]) > 3) d.moved = true;
         if (!d.moved) return;
@@ -1147,6 +1167,14 @@ export class Editor {
         }
         this.history.end();
         this.snapDirty = true;
+        return;
+      case 'lmove':
+        if (!d.moved) {
+          this.history.anchor = null;
+          return;
+        }
+        this.history.end();
+        this.onMessage('Etiqueta movida', 900);
         return;
       case 'imove':
         if (!d.moved) {
@@ -1464,6 +1492,14 @@ export class Editor {
       return;
     }
     const handle = this.selection.size ? this.handleAt(sp) : null;
+    // caja de una etiqueta de geocronología: se arrastra y la línea guía la sigue
+    const lh = handle ? null : this.labelAt?.(sp);
+    if (lh && !this.doc.layers.find((l) => l.id === lh.layerId)?.locked) {
+      this.history.begin();
+      const off0 = [(lh.box.cx - lh.anchor[0]) / lh.mmToPx, (lh.box.cy - lh.anchor[1]) / lh.mmToPx];
+      this.drag = { mode: 'lmove', hit: lh, sp0: sp, off0, base: this.doc, moved: false };
+      return;
+    }
     if (handle?.startsWith('T')) {
       const text = this.singleText();
       const f = this.textFrame(text);

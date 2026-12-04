@@ -43,6 +43,21 @@ export class StageRenderer {
     });
   }
 
+  /**
+   * Etiqueta arrastrable (geocronología) bajo un punto del escenario, o null.
+   * Solo vale con las etiquetas dibujadas para la vista actual (no mientras se
+   * desplaza la vista con la transformación CSS provisional).
+   */
+  labelAt(sp, tol = 2) {
+    if (!this.labelHits || this.labelsEl.style.transform) return null;
+    for (let i = this.labelHits.length - 1; i >= 0; i--) {
+      const h = this.labelHits[i];
+      const b = h.box;
+      if (sp[0] >= b.x0 - tol && sp[0] <= b.x1 + tol && sp[1] >= b.y0 - tol && sp[1] <= b.y1 + tol) return h;
+    }
+    return null;
+  }
+
   ctxFor(uid) {
     const u = paperUnits(this.view, this.getDoc().refScale);
     return {
@@ -124,7 +139,10 @@ export class StageRenderer {
     const vectors = doc.layers.filter((l) => l.kind === 'vector');
     const sameLabels = !this.labelsDirty && sameRefs(vectors, this.lastLabelLayers);
     if (!(sameLabels && this.labelShot && place(this.labelsEl, this.labelShot))) {
-      this.labelsEl.innerHTML = renderLabels(vectors, this.ctxFor('lbl_'));
+      const lctx = this.ctxFor('lbl_');
+      lctx.labelHits = [];
+      this.labelsEl.innerHTML = renderLabels(vectors, lctx);
+      this.labelHits = lctx.labelHits;
       this.labelsEl.style.transform = '';
       this.labelShot = shot();
       this.lastLabelLayers = vectors;

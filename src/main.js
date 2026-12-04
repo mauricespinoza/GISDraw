@@ -176,6 +176,7 @@ class App {
       getDoc: () => this.history.doc,
       editor: this.editor,
     });
+    this.editor.labelAt = (sp) => this.renderer.labelAt(sp);
     this.raster.onNeedRedraw = () => this.renderer.request();
     this.raster.onStatus = (_, msg) => this.message(msg, msg ? 0 : 1);
     this.raster.onStaleChange = () => this.updateRedraw();

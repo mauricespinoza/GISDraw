@@ -15,6 +15,13 @@
  *    del borde), que es donde un cartógrafo pone el rótulo de una unidad y que,
  *    a diferencia del centroide, cae siempre dentro aunque la forma sea una C.
  *
+ * Tipo «geocronología» (`style: 'geochron'`): rotula una edad y su error
+ * («6.7 ± 0.4») en una caja junto al punto, con una línea guía opcional desde
+ * el punto hasta el borde más cercano de la caja. La caja se puede arrastrar
+ * en el lienzo (herramienta Selección); su posición se guarda por objeto en
+ * `cfg.offsets[id] = [dx, dy]` (mm de papel, centro de la caja respecto del
+ * punto), así acompaña al punto y escala con los símbolos.
+ *
  * Las colisiones se resuelven con prioridad por orden de capa (arriba gana) y,
  * dentro de la capa, por tamaño del elemento: una etiqueta que pisaría a otra
  * ya puesta no se dibuja. Es lo mismo que hace QGIS con su motor PAL, en
@@ -25,6 +32,7 @@ import { esc } from './style.js';
 import { flattenShape, polylineLength } from './vector.js';
 import { fieldValue } from './symbology.js';
 import { measureText } from './textLayout.js';
+import { updateLayer } from './doc.js';
 
 /* --------------------------------------------------------- texto de la etiqueta */
 
@@ -79,10 +87,21 @@ export function evalTemplate(template, shape) {
 
 /** ¿La configuración de etiquetas tiene de dónde sacar el texto? */
 export function hasLabelSource(cfg) {
+  if (cfg?.style === 'geochron') return !!cfg.ageField;
   return !!(cfg && ((cfg.template && cfg.template.trim()) || (cfg.fields && cfg.fields.length) || cfg.field));
 }
 
+/** Texto «edad ± error» de un objeto; sin edad no hay etiqueta, sin error va solo la edad. */
+export function geochronText(shape, cfg) {
+  const age = valueText(fieldValue(shape, cfg.ageField), cfg.ageDec).trim();
+  if (!age) return '';
+  const err = cfg.errField ? valueText(fieldValue(shape, cfg.errField), cfg.errDec ?? cfg.ageDec).trim() : '';
+  const unit = cfg.ageUnit && String(cfg.ageUnit).trim() ? ` ${String(cfg.ageUnit).trim()}` : '';
+  return err ? `${age} ± ${err}${unit}` : `${age}${unit}`;
+}
+
 export function labelText(shape, cfg) {
+  if (cfg.style === 'geochron') return geochronText(shape, cfg);
   let t;
   if (cfg.template && cfg.template.trim()) {
     t = evalTemplate(cfg.template, shape);
@@ -268,6 +287,11 @@ export function renderLabels(layers, ctx) {
       : null;
     const T = (attrs, inner) => (haloPaint ? `<text ${attrs} ${haloPaint}>${inner}</text>` : '') + `<text ${attrs} ${fillPaint}>${inner}</text>`;
 
+    if (cfg.style === 'geochron') {
+      geochronLayer(layer, cfg, ctx, occ, out, { fs, fontAttrs, haloPaint });
+      continue;
+    }
+
     // candidatos con prioridad: los elementos grandes primero
     const cands = [];
     for (const s of layer.items) {
@@ -359,6 +383,114 @@ export function renderLabels(layers, ctx) {
     }
   }
   return `<defs>${defs.join('')}</defs>${out.join('')}`;
+}
+
+/* ------------------------------------------------------- geocronología */
+
+/** Punto de anclaje de un objeto: el punto, el texto, el interior del polígono o el medio de la línea. */
+function anchorOf(s, ctx) {
+  if (s.type === 'point' || s.type === 'text') {
+    const [x, y] = ctx.P(s.x, s.y);
+    return { x, y, r: s.type === 'point' ? ((s.style?.pointSize || 2.5) * ctx.mmToPx) / 2 : 0 };
+  }
+  if (s.type !== 'path') return null;
+  const rings = flattenShape(s, ctx.mpp * 0.5).map((r) => r.pts.map(([x, y]) => ctx.P(x, y)));
+  if (!rings.length || rings[0].length < 2) return null;
+  if (s.closed) {
+    const pl = polylabel(rings, 1.5);
+    return { x: pl.x, y: pl.y, r: 0 };
+  }
+  const pts = rings[0];
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const [x, y] = pointAt(pts, cum, cum[cum.length - 1] / 2);
+  return { x, y, r: 0 };
+}
+
+/** Color del símbolo de un objeto (relleno, o el trazo si no tiene relleno). */
+function symbolColor(s) {
+  const st = s.style || {};
+  if (st.fill && st.fill !== 'none') return st.fill;
+  if (st.stroke && st.stroke !== 'none') return st.stroke;
+  return null;
+}
+
+/**
+ * Caja de una etiqueta de geocronología en pantalla: centro según `offsets`
+ * o, por defecto, a la derecha del punto.
+ */
+export function geochronBox(anchor, tw, fs, cfg, id, mmToPx) {
+  const padX = fs * 0.3;
+  const padY = fs * 0.12;
+  const bw = tw + 2 * padX;
+  const bh = fs * 1.2 + 2 * padY;
+  const man = cfg.offsets?.[id];
+  const cx = man ? anchor.x + man[0] * mmToPx : anchor.x + anchor.r + (cfg.offset ?? 1.2) * mmToPx + bw / 2;
+  const cy = man ? anchor.y + man[1] * mmToPx : anchor.y;
+  return { x0: cx - bw / 2, y0: cy - bh / 2, x1: cx + bw / 2, y1: cy + bh / 2, cx, cy, manual: !!man };
+}
+
+/** Línea guía: del borde del símbolo al punto más cercano del borde de la caja (null si se tocan). */
+export function leaderLine(anchor, box, minGap = 0) {
+  const qx = Math.min(Math.max(anchor.x, box.x0), box.x1);
+  const qy = Math.min(Math.max(anchor.y, box.y0), box.y1);
+  const d = Math.hypot(qx - anchor.x, qy - anchor.y);
+  if (d <= anchor.r + minGap) return null;
+  const k = anchor.r / d;
+  return [anchor.x + (qx - anchor.x) * k, anchor.y + (qy - anchor.y) * k, qx, qy];
+}
+
+/** Documento con la caja de etiqueta de `shapeId` movida a `off` (mm), o devuelta a su lugar con `null`. */
+export function setLabelOffset(doc, layerId, shapeId, off) {
+  return updateLayer(doc, layerId, (l) => {
+    const offsets = { ...(l.labels?.offsets || {}) };
+    if (off) offsets[shapeId] = off;
+    else delete offsets[shapeId];
+    return { ...l, labels: { ...l.labels, offsets } };
+  });
+}
+
+function geochronLayer(layer, cfg, ctx, occ, out, { fs, fontAttrs, haloPaint }) {
+  const lines = [];
+  const boxes = [];
+  const cands = [];
+  for (const s of layer.items) {
+    if (s.visible === false) continue;
+    const text = geochronText(s, cfg);
+    if (text) cands.push({ s, text });
+  }
+  // las movidas a mano primero: el usuario ya eligió dónde van
+  cands.sort((a, b) => !!cfg.offsets?.[b.s.id] - !!cfg.offsets?.[a.s.id]);
+  const lw = (cfg.leaderWidth ?? 0.25) * ctx.mmToPx;
+  for (const { s, text } of cands) {
+    const a = anchorOf(s, ctx);
+    if (!a) continue;
+    const tw = measureText(text, fs, cfg.fontFamily, cfg.fontWeight, cfg.italic);
+    const box = geochronBox(a, tw, fs, cfg, s.id, ctx.mmToPx);
+    if (offscreen(box, ctx) && offscreen({ x0: a.x, y0: a.y, x1: a.x, y1: a.y }, ctx)) continue;
+    if (!box.manual && cfg.avoidOverlap && occ.hits(box)) continue;
+    occ.add(box);
+    const col = (cfg.colorFromSymbol && symbolColor(s)) || cfg.color;
+    if (cfg.leader) {
+      const ln = leaderLine(a, box, 0.4 * ctx.mmToPx);
+      if (ln) {
+        const lc = cfg.leaderFromText ? col : cfg.leaderColor || '#111827';
+        lines.push(`<line x1="${r2(ln[0])}" y1="${r2(ln[1])}" x2="${r2(ln[2])}" y2="${r2(ln[3])}" stroke="${esc(lc)}" stroke-width="${r2(lw)}" stroke-linecap="round"/>`);
+      }
+    }
+    let g = '';
+    if (cfg.box !== false) {
+      const border = cfg.boxBorder ? ` stroke="${esc(cfg.boxBorderColor || '#111827')}" stroke-width="${r2(lw)}"` : '';
+      g += `<rect x="${r2(box.x0)}" y="${r2(box.y0)}" width="${r2(box.x1 - box.x0)}" height="${r2(box.y1 - box.y0)}" fill="${esc(cfg.boxColor || '#ffffff')}" fill-opacity="${cfg.boxOpacity ?? 1}"${border}/>`;
+    }
+    const attrs = `x="${r2(box.cx)}" y="${r2(box.cy + fs * 0.36)}" text-anchor="middle"`;
+    if (haloPaint && cfg.box === false) g += `<text ${attrs} ${haloPaint}>${esc(text)}</text>`;
+    g += `<text ${attrs} ${fontAttrs} fill="${esc(col)}">${esc(text)}</text>`;
+    boxes.push(g);
+    ctx.labelHits?.push({ layerId: layer.id, shapeId: s.id, box, anchor: [a.x, a.y], mmToPx: ctx.mmToPx });
+  }
+  // las líneas por debajo de todas las cajas: una guía nunca tacha otra etiqueta
+  out.push(lines.join('') + boxes.join(''));
 }
 
 function offscreen(b, ctx) {
