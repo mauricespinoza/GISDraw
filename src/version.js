@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v81';
+export const APP_VERSION = 'v82';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v82', 'Exportar imagen PNG/JPG/TIFF/WebP y PNG del layout sin deformación: el mapa base, el relieve y las capas de imagen se achican o agrandan en proporción (antes, en hojas grandes o a muchos dpi, el ancho y el alto se recortaban por separado y el mapa salía aplastado); el SVG se dibuja a su tamaño exacto en píxeles y el PNG del layout guarda sus dpi'],
   ['v81', 'Capas: cada fila tiene una casilla para marcar varias capas y eliminarlas juntas con un solo botón «Eliminar N capa(s)» (un solo paso de deshacer); además, al agrupar elementos de capas distintas, el grupo queda en la capa superior'],
   ['v80', 'Recorte y vínculo de imágenes más a mano: al seleccionar una imagen la barra de arriba muestra «✂ Recortar…», «⟳ Actualizar vínculo» y «Reemplazar…»; la pestaña Imagen trae el recorte y el archivo vinculado, también para capas de imagen raster (mapas escaneados, ortofotos, imágenes de PDF)'],
   ['v79', 'Imágenes (objetos pegados o importados): sección «Imagen» en Estilo con su archivo vinculado —«Actualizar a la última versión» vuelve a leer el archivo editado (en Chrome/Edge sin buscarlo de nuevo), «Reemplazar / volver a vincular…» y «Pegar versión nueva» desde el portapapeles; conserva lugar, ancho, giro y recorte— y recorte por lado (izquierda, derecha, arriba, abajo) que no toca el archivo y se puede quitar'],
