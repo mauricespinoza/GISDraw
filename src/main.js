@@ -151,6 +151,7 @@ class App {
       onStyleEdit: (patch, final) => this.editStyle(patch, final),
     });
     this.editor.onEditOrnament = () => this.showPanel('geology');
+    this.editor.onCrop = (id, patch, final) => this.cropImageTarget(id, patch, final);
     this.editor.onCommandKey = (e) => this.commandKey(e);
     this.editor.onPlainKey = (e) => this.plainKey(e);
     this.editor.onCutLine = (c) => this.runCutLine(c).catch((err) => this.message(`Error: ${err.message}`, 6000));
@@ -259,7 +260,7 @@ class App {
       this.lastTool = this.editor.tool;
       for (const b of this.toolbarEl.querySelectorAll('button[data-tool]')) b.classList.toggle('on', b.dataset.tool === this.editor.tool);
     }
-    const sig = `${[...this.editor.selection].join(',')}|${this.editor.tool}|${this.editor.imageSel || ''}`;
+    const sig = `${[...this.editor.selection].join(',')}|${this.editor.tool}|${this.editor.imageSel || ''}|${this.editor.cropTarget || ''}`;
     if (sig !== this.lastSelSig) {
       this.lastSelSig = sig;
       // en celulares la barra de propiedades solo aparece con algo seleccionado
@@ -825,9 +826,37 @@ class App {
       items.push(h('span', { class: 'pb-l' }, 'Opac.'), op, h('span', { class: 'pb-u' }, '%'), h('span', { class: 'pb-sep' }));
     }
     items.push(
-      h('button', { class: `pb-btn pb-wide${c ? ' pb-on' : ''}`, 'data-tip': 'Recortar la imagen por cada lado (pestaña Imagen)', onclick: open }, c ? '✂ Recorte…' : '✂ Recortar…'),
+      (() => {
+        const on = this.editor.cropTarget === id;
+        return h(
+          'button',
+          {
+            class: `pb-btn pb-wide${on || c ? ' pb-on' : ''}`,
+            'data-tip': on ? 'Terminar el recorte (Enter)' : 'Recortar arrastrando las asas de las esquinas y los lados de la imagen',
+            onclick: () => {
+              this.editor.setCrop(on ? null : id);
+              this.renderPropbar();
+            },
+          },
+          on ? '✓ Listo' : '✂ Recortar',
+        );
+      })(),
+      h('button', { class: 'pb-btn', 'data-tip': 'Recorte por porcentajes (pestaña Imagen)', onclick: open }, '%…'),
       h('button', { class: 'pb-btn pb-wide', 'data-tip': t.link ? `Cargar la última versión de ${t.link.name}` : 'Sin archivo vinculado: elegir uno', onclick: () => (t.link ? this.refreshImageLink(id) : this.replaceImageFile(id)) }, t.link ? '⟳ Actualizar vínculo' : '⟳ Vincular archivo…'),
       h('button', { class: 'pb-btn pb-wide', 'data-tip': 'Reemplazar por otro archivo', onclick: () => this.replaceImageFile(id) }, 'Reemplazar…'),
+      h('span', { class: 'pb-sep' }),
+      h(
+        'button',
+        {
+          class: 'pb-btn pb-wide pb-danger',
+          'data-tip': 'Eliminar la imagen (Supr). Se deshace con Ctrl+Z',
+          onclick: () => {
+            this.editor.cropTarget = null;
+            if (this.editor.deleteSelection()) this.renderPropbar();
+          },
+        },
+        '🗑 Eliminar',
+      ),
     );
     bar.replaceChildren(...items);
   }

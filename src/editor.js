@@ -21,6 +21,7 @@
  */
 
 import { imageRect } from './raster/rasterView.js';
+import { imageCrop as shapeCrop, fullBounds } from './vector.js';
 import { setLabelOffset } from './labels.js';
 import { addShapes, allTopShapes, findTopShape, inLockedLayer, layerColor, layerOfShape, mapShapes, removeLayer, removeShapes, replaceShapes } from './doc.js';
 import { frozenPoints, group as groupShapes, setNodesFrozen, splitPath, ungroup as ungroupShapes } from './ops.js';
@@ -122,6 +123,7 @@ export class Editor {
     this.onStyleEdit = onStyleEdit || (() => {});
     this.tool = 'select';
     this.selection = new Set();
+    this.cropTarget = null; // imagen (objeto o capa) con las asas de recorte a la vista
     this.imageSel = null; // id de la capa de imagen seleccionada (mover/escalar), solo si su capa está desbloqueada
     this.draft = null; // { nodes, snaps, closedTool }
     this.preview = null;
@@ -182,6 +184,7 @@ export class Editor {
       this.hover = null;
     }
     if (this.draft) this.finishDraft(false);
+    if (tool !== 'select') this.cropTarget = null;
     this.tool = tool;
     if (this.overLabel) {
       this.overLabel = false;
@@ -207,6 +210,7 @@ export class Editor {
       this.onMessage(`La capa «${name}» está bloqueada: sus objetos no se pueden seleccionar ni editar`);
     }
     this.selection = new Set(free);
+    if (this.cropTarget && !free.includes(this.cropTarget)) this.cropTarget = null;
     if (this.enteredGroup && !free.some((id) => this.enteredGroup.ids.has(id))) this.exitGroup();
     this.imageSel = null;
     this.activeNode = null;
@@ -819,7 +823,7 @@ export class Editor {
   cancelDrag() {
     const d = this.drag;
     this.drag = null;
-    if (d && ['move', 'scale', 'rotate', 'node', 'bezier', 'lmove'].includes(d.mode)) {
+    if (d && ['move', 'scale', 'rotate', 'node', 'bezier', 'lmove', 'crop'].includes(d.mode)) {
       if (this.history.anchor) this.history.preview(this.history.anchor);
       this.history.anchor = null;
     }
@@ -1025,6 +1029,11 @@ export class Editor {
         this.history.preview(setLabelOffset(d.base, d.hit.layerId, d.hit.shapeId, off));
         return;
       }
+      case 'crop': {
+        d.moved = true;
+        this.onCrop?.(d.id, this.cropPatch(d.frame, d.handle, wp), false);
+        return;
+      }
       case 'imove': {
         if (Math.hypot(sp[0] - d.sp0[0], sp[1] - d.sp0[1]) > 3) d.moved = true;
         if (!d.moved) return;
@@ -1211,6 +1220,10 @@ export class Editor {
       case 'iscale':
         this.history.end();
         return;
+      case 'crop':
+        if (d.moved) this.onCrop?.(d.id, this.cropPatch(d.frame, d.handle, wp), true);
+        this.changed();
+        return;
       case 'scale':
       case 'tscale':
       case 'twidth':
@@ -1346,6 +1359,89 @@ export class Editor {
     for (const k of HANDLE_KEYS) if (Math.hypot(sp[0] - pos[k][0], sp[1] - pos[k][1]) < hs) return k;
     if (Math.hypot(sp[0] - (x0 + x1) / 2, sp[1] - (y0 - 26)) < hs) return 'rotate';
     return null;
+  }
+
+  /* ----------------------------------------------- recorte con asas */
+
+  /** Muestra (id de imagen u objeto imagen) u oculta (null) las asas de recorte. */
+  setCrop(id) {
+    this.cropTarget = id || null;
+    if (id && !this.cropFrame()) this.cropTarget = null;
+    if (this.cropTarget) this.onMessage('Recorte: arrastra las asas de las esquinas o de los lados. Enter, Esc o un toque fuera para terminar', 6000);
+    this.changed();
+  }
+
+  /**
+   * Geometría de la imagen en recorte: el archivo entero es el paralelogramo
+   * F(u, v) = O + u·U + v·V (u, v en 0..1, v hacia abajo), y `crop` dice qué
+   * parte se ve. O, U y V no cambian al recortar (la imagen no se mueve).
+   */
+  cropFrame() {
+    const id = this.cropTarget;
+    if (!id) return null;
+    const shape = findTopShape(this.doc, id)?.shape;
+    if (shape && shape.type === 'image') {
+      if (shape.locked || inLockedLayer(this.doc, id)) return null;
+      const c = shapeCrop(shape);
+      const w0 = 1 - c.l - c.r;
+      const h0 = 1 - c.t - c.b;
+      const U = [(shape.tr.x - shape.tl.x) / w0, (shape.tr.y - shape.tl.y) / w0];
+      const V = [(shape.bl.x - shape.tl.x) / h0, (shape.bl.y - shape.tl.y) / h0];
+      const O = [shape.tl.x - c.l * U[0] - c.t * V[0], shape.tl.y - c.l * U[1] - c.t * V[1]];
+      return { O, U, V, crop: c };
+    }
+    const l = this.doc.layers.find((x) => x.id === id && x.kind === 'image');
+    const img = l && !l.locked && l.visible && imageRect(l);
+    if (!img) return null;
+    const c = { l: 0, t: 0, r: 0, b: 0, ...(l.settings.crop || {}) };
+    const [x0, y0, x1, y1] = fullBounds([img.x0, img.y0, img.x1, img.y1], l.settings.crop);
+    return { O: [x0, y1], U: [x1 - x0, 0], V: [0, -(y1 - y0)], crop: c };
+  }
+
+  /** Posiciones (u, v) de las 8 asas para un recorte. */
+  cropUV(c) {
+    const [l, t, r, b] = [c.l, c.t, 1 - c.r, 1 - c.b];
+    const mu = (l + r) / 2;
+    const mv = (t + b) / 2;
+    return { nw: [l, t], n: [mu, t], ne: [r, t], e: [r, mv], se: [r, b], s: [mu, b], sw: [l, b], w: [l, mv] };
+  }
+
+  cropWorld(f, u, v) {
+    return [f.O[0] + u * f.U[0] + v * f.V[0], f.O[1] + u * f.U[1] + v * f.V[1]];
+  }
+
+  cropHandleAt(f, sp, tol = 12) {
+    const uv = this.cropUV(f.crop);
+    let best = null;
+    let bd = Math.max(12, tol + 4);
+    for (const [k, [u, v]] of Object.entries(uv)) {
+      const [x, y] = this.view.toScreen(...this.cropWorld(f, u, v));
+      const d = Math.hypot(sp[0] - x, sp[1] - y);
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    return best;
+  }
+
+  /** Recorte nuevo al llevar el asa `k` al punto del mundo `wp`. */
+  cropPatch(f, k, wp) {
+    const det = f.U[0] * f.V[1] - f.U[1] * f.V[0];
+    if (!det) return {};
+    const dx = wp[0] - f.O[0];
+    const dy = wp[1] - f.O[1];
+    const u = (dx * f.V[1] - dy * f.V[0]) / det;
+    const v = (f.U[0] * dy - f.U[1] * dx) / det;
+    const c = f.crop;
+    const MIN = 0.02;
+    const cl = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+    const out = {};
+    if (k.includes('w')) out.l = cl(u, 0, 1 - c.r - MIN);
+    if (k.includes('e')) out.r = cl(1 - u, 0, 1 - c.l - MIN);
+    if (k.includes('n')) out.t = cl(v, 0, 1 - c.b - MIN);
+    if (k.includes('s')) out.b = cl(1 - v, 0, 1 - c.t - MIN);
+    return out;
   }
 
   /** Rectángulo de pantalla de la imagen seleccionada: [x0, y0, x1, y1], o null. */
@@ -1501,6 +1597,16 @@ export class Editor {
 
   selectDown(e, sp, wp, shift) {
     const add = shift || this.addMode;
+    if (this.cropTarget) {
+      const f = this.cropFrame();
+      const k = f && this.cropHandleAt(f, sp, this.hitTol(e));
+      if (k) {
+        this.drag = { mode: 'crop', handle: k, frame: f, id: this.cropTarget, moved: false };
+        return;
+      }
+      // fuera de las asas: termina el recorte y el toque sigue como siempre
+      this.setCrop(null);
+    }
     if (this.imageSel && !this.selection.size) {
       const r = this.imageScreenRect();
       if (r && Math.hypot(sp[0] - r[2], sp[1] - r[3]) < 12) {
@@ -2788,6 +2894,10 @@ export class Editor {
       e.preventDefault();
       return;
     }
+    if ((e.key === 'Escape' || e.key === 'Enter') && this.cropTarget && !mod) {
+      this.setCrop(null);
+      return;
+    }
     if (e.key === 'Escape') {
       if (this.draft) this.cancelDraft();
       else if (this.cutMode) {
@@ -2908,8 +3018,9 @@ export class Editor {
         out.push(`<path d="${shapeD(s, P)}" fill="none" stroke="#0ea5e9" stroke-width="1" vector-effect="non-scaling-stroke"/>`);
       }
     }
-    const box = this.selectionBox();
-    const single = this.tool === 'select' ? this.singleText() : null;
+    const cropF = this.tool === 'select' ? this.cropFrame() : null;
+    const box = cropF ? null : this.selectionBox();
+    const single = this.tool === 'select' && !cropF ? this.singleText() : null;
     if (single) {
       // caja del texto girada con él, con asas para estirar (tamaño), ensanchar (cuadro) y girar
       const f = this.textFrame(single);
@@ -2936,7 +3047,29 @@ export class Editor {
     }
 
     // imagen raster seleccionada (capa desbloqueada): caja y asa de escala
-    const ir = this.tool === 'select' ? this.imageScreenRect() : null;
+    const ir = this.tool === 'select' && !cropF ? this.imageScreenRect() : null;
+    if (cropF) {
+      // recorte: el archivo entero en trazo tenue, lo visible con su borde y 8 asas (esquinas y medios)
+      const S = (u, v) => this.view.toScreen(...this.cropWorld(cropF, u, v));
+      const poly = (pts) => pts.map((q) => `${r2(q[0])},${r2(q[1])}`).join(' ');
+      const full = [S(0, 0), S(1, 0), S(1, 1), S(0, 1)];
+      const c = cropF.crop;
+      const vis = [S(c.l, c.t), S(1 - c.r, c.t), S(1 - c.r, 1 - c.b), S(c.l, 1 - c.b)];
+      // lo que se oculta, sombreado (polígono con hueco)
+      out.push(`<path d="M${poly(full)}Z M${poly([...vis].reverse())}Z" fill="rgba(15,23,42,.28)" fill-rule="evenodd" stroke="#0ea5e9" stroke-width="1" stroke-dasharray="3 4" stroke-opacity=".7"/>`);
+      out.push(`<polygon points="${poly(vis)}" fill="none" stroke="#fff" stroke-width="3"/>`);
+      out.push(`<polygon points="${poly(vis)}" fill="none" stroke="#0ea5e9" stroke-width="1.5"/>`);
+      const uv = this.cropUV(c);
+      const active = this.drag?.mode === 'crop' ? this.drag.handle : null;
+      for (const [k, [u, v]] of Object.entries(uv)) {
+        const [x, y] = S(u, v);
+        const corner = k.length === 2;
+        const on = k === active;
+        out.push(corner
+          ? `<rect class="h" x="${r2(x - 6)}" y="${r2(y - 6)}" width="12" height="12" fill="${on ? '#0ea5e9' : '#fff'}" stroke="#0ea5e9" stroke-width="2"/>`
+          : `<circle class="h" cx="${r2(x)}" cy="${r2(y)}" r="6" fill="${on ? '#0ea5e9' : '#fff'}" stroke="#0ea5e9" stroke-width="2"/>`);
+      }
+    }
     if (ir) {
       out.push(`<rect x="${r2(ir[0])}" y="${r2(ir[1])}" width="${r2(ir[2] - ir[0])}" height="${r2(ir[3] - ir[1])}" fill="rgba(14,165,233,.05)" stroke="#0ea5e9" stroke-dasharray="4 3"/>`);
       out.push(`<rect class="h" x="${r2(ir[2] - 5)}" y="${r2(ir[3] - 5)}" width="10" height="10" fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
