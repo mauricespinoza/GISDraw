@@ -287,10 +287,29 @@ export class Panels {
       if (!list) return;
       const y0 = e.clientY;
       let dragging = false;
+      // con lápiz o dedo hay que mantener pulsado ~1 s antes de arrastrar; si no, arrastrar solo desplaza la lista
+      const needHold = e.pointerType !== 'mouse';
+      let armed = !needHold;
+      let holdTimer = null;
+      const stopScroll = (ev) => ev.cancelable && ev.preventDefault();
+      if (needHold) {
+        holdTimer = setTimeout(() => {
+          armed = true;
+          el.classList.add('dragging');
+          navigator.vibrate?.(15);
+          // ya armado: que el gesto no se convierta en desplazamiento de la lista
+          window.addEventListener('touchmove', stopScroll, { passive: false });
+        }, 800);
+      }
       let target = null; // { id, above }
       const rows = () => [...list.children].filter((r) => r !== el && r.dataset.layerId);
       const clearMarks = () => rows().forEach((r) => r.classList.remove('drop-above', 'drop-below'));
       const move = (ev) => {
+        if (!armed) {
+          // aún no se mantuvo lo suficiente: si se mueve, es un desplazamiento normal
+          if (Math.abs(ev.clientY - y0) > 8) cancelHold();
+          return;
+        }
         if (!dragging) {
           if (Math.abs(ev.clientY - y0) < 6) return;
           dragging = true;
@@ -319,12 +338,21 @@ export class Panels {
           last.classList.add('drop-below');
         }
       };
-      const up = () => {
+      const cancelHold = () => {
+        clearTimeout(holdTimer);
+        window.removeEventListener('touchmove', stopScroll);
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', up);
-        if (!dragging) return;
+      };
+      const up = () => {
+        clearTimeout(holdTimer);
+        window.removeEventListener('touchmove', stopScroll);
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
         el.classList.remove('dragging');
+        if (!dragging) return;
         el.style.transform = '';
         clearMarks();
         // tras un arrastre, el clic que sigue no debe activar ni desplegar la capa
