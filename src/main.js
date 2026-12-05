@@ -20,6 +20,7 @@ import { DASHES, defaultStyle, embedImageHrefs, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
 import { makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
+import { backupPrevious, listBackups, loadBackup, forgetBackup } from './io/backups.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, saveLocal, setExportHook, pickFiles, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
@@ -490,6 +491,41 @@ class App {
     this.loadDocument(normalizeDoc(doc));
     await this.restoreFileHandle();
     this.message(`Abierto: ${list.find((x) => x.id === id)?.name || 'proyecto'}`, 3000);
+  }
+
+  /**
+   * Versiones anteriores de este proyecto (las últimas 3 antes de cada guardado que sobrescribió el
+   * archivo). Se abre como proyecto nuevo, sin tocar el archivo actual: si es la buena, «Guardar como…».
+   */
+  async openBackups() {
+    const pid = this.history.doc.projectId;
+    const all = await listBackups();
+    const mine = all.filter((b) => b.projectId === pid);
+    const shown = mine.length ? mine : all;
+    const when = (iso) => {
+      const d = new Date(iso);
+      return Number.isFinite(d.getTime()) ? d.toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'medium' }) : '';
+    };
+    const id = await askChoice({
+      title: 'Versiones anteriores guardadas',
+      hint: mine.length
+        ? 'Antes de cada guardado que sobrescribe el archivo se copia lo que había: aquí quedan las últimas 3. Al elegir una se abre como proyecto nuevo (no pisa el archivo); si es la buena, usa «Guardar proyecto como…».'
+        : 'Este proyecto aún no tiene respaldos; se muestran los de otros proyectos. Se crean al guardar de nuevo sobre un archivo existente.',
+      empty: 'Todavía no hay versiones anteriores: se crean al guardar sobre un archivo que ya existía.',
+      items: shown.map((b) => ({
+        value: b.id,
+        label: `${b.name}`,
+        hint: [when(b.savedAt), `${(b.size / 1048576).toFixed(2)} MB`, b.source === 'drive' ? 'de Google Drive' : 'del disco'].filter(Boolean).join(' · '),
+        onRemove: () => forgetBackup(b.id),
+      })),
+    });
+    if (!id) return;
+    const buf = await loadBackup(id);
+    const b = shown.find((x) => x.id === id);
+    if (!buf) throw new Error('Ese respaldo ya no está disponible');
+    const stamp = String(b?.savedAt || '').slice(0, 16).replace(/[T:]/g, '-');
+    const base = String(b?.name || 'proyecto').replace(/\.(gisdrawer|json)$/i, '');
+    await this.openProject(new File([buf], `${base} (respaldo ${stamp}).gisdrawer`, { type: 'application/json' }));
   }
 
   /** Pone un documento como el actual: sus archivos raster y la vista. */
@@ -1028,6 +1064,7 @@ class App {
       }),
       item('Abrir proyecto (.gisdrawer)…', () => this.openProject()),
       item('Abrir reciente…', () => this.openRecent()),
+      item('Versiones anteriores guardadas (respaldo de las últimas 3)…', () => this.openBackups().catch((err) => this.message(`Error: ${err.message}`, 6000))),
       item(`Guardar proyecto${this.fileHandle ? ` en ${this.fileHandle.name}` : ' (.gisdrawer, con imágenes incrustadas)'}   Ctrl+S`, () => this.saveProject()),
       item('Guardar proyecto como…   Ctrl+Mayús+S', () => this.saveProject({ as: true })),
       item(this.history.doc.driveFileId ? `Guardar en Google Drive (actualiza ${this.history.doc.fileName || 'el archivo'})   Ctrl+S+D` : 'Guardar en Google Drive (elegir carpeta)…   Ctrl+S+D', () => this.saveToDrive()),
@@ -2729,6 +2766,13 @@ class App {
           throw err;
         }
       }
+      // respaldo de lo que había en el archivo antes de sobrescribirlo (últimas 3 versiones)
+      try {
+        const prev = await handle.getFile();
+        if (prev.size) await backupPrevious({ projectId: doc.projectId, name: handle.name, buffer: await prev.arrayBuffer(), source: 'archivo' });
+      } catch (err) {
+        console.warn('GISDrawer: no se pudo respaldar la versión anterior', err);
+      }
       const w = await handle.createWritable();
       await w.write(r.blob);
       await w.close();
@@ -3312,6 +3356,15 @@ class App {
     doc = { ...this.history.doc, driveAssets: assets, driveAssetsFolder: assetsFolder, driveFolderId: folderId };
     const packed = await packProject(doc, (id) => this.fileRecord(id), { linked: assets });
     if (packed.missing.length) this.message(`Atención: falta el archivo de ${packed.missing.length} capa(s) (${packed.missing.slice(0, 3).join(', ')}); en otro equipo quedarán vacías.`, 9000);
+    if (fileId) {
+      // respaldo local de la versión que está por sobrescribirse en Drive
+      try {
+        const prev = await gd.downloadDriveFile({ id: fileId, name, mimeType: 'application/json' }, { apiKey });
+        await backupPrevious({ projectId: doc.projectId, name, buffer: await prev.arrayBuffer(), source: 'drive' });
+      } catch (err) {
+        console.warn('GISDrawer: no se pudo respaldar la versión anterior de Drive', err);
+      }
+    }
     this.message(`Guardando en Google Drive (${(packed.blob.size / 1048576).toFixed(2)} MB)…`, 0);
     let res;
     try {
