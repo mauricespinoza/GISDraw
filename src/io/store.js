@@ -41,9 +41,24 @@ export const putDocKey = (key, value) => tx('docs', 'readwrite', (s) => s.put(va
 export const getDocKey = (key) => tx('docs', 'readonly', (s) => s.get(key)).catch(() => null);
 export const deleteDocKey = (key) => tx('docs', 'readwrite', (s) => s.delete(key)).catch(() => null);
 
-/** Descarga un Blob o texto como archivo. */
+let exportHook = null;
+/**
+ * Destino alterno de las exportaciones (Google Drive): `fn(blob, filename)` devuelve
+ * `true` si se encarga ella sola del archivo (no se descarga) o `false` para descargarlo también.
+ */
+export const setExportHook = (fn) => {
+  exportHook = fn;
+};
+
+/** Descarga un Blob o texto como archivo (o lo manda a Google Drive, si así se eligió exportar). */
 export function download(data, filename, type = 'application/octet-stream') {
   const blob = data instanceof Blob ? data : new Blob([data], { type });
+  if (exportHook && exportHook(blob, filename) === true) return;
+  saveLocal(blob, filename);
+}
+
+/** Descarga directa al dispositivo, sin pasar por el destino elegido. */
+export function saveLocal(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

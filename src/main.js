@@ -20,7 +20,7 @@ import { DASHES, defaultStyle, embedImageHrefs, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
 import { makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
-import { saveDoc, loadDoc, saveFile, loadFile, download, pickFiles, getDocKey, putDocKey } from './io/store.js';
+import { saveDoc, loadDoc, saveFile, loadFile, download, saveLocal, setExportHook, pickFiles, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
 import { onAdjustReady } from './raster/imageAdjust.js';
@@ -33,6 +33,7 @@ import { tidyShapes } from './tidy.js';
 import { APP_VERSION, APP_AUTHOR, CHANGELOG } from './version.js';
 import { CANVAS_MIN_MM, CANVAS_TABS, GIS_TABS, MODES, canvasCovering, canvasDefaults, canvasFromMm, canvasMm, canvasRect, modeOf, normalizeCanvas } from './mode.js';
 
+const EXPORT_TARGETS = { device: 'este dispositivo', drive: 'Google Drive', both: 'dispositivo y Google Drive' };
 const SETTINGS_KEY = 'gd.settings';
 
 const makeCanvas = (w, h) => {
@@ -161,6 +162,7 @@ class App {
       this.renderPropbar();
       this.message(`Radio: ${v} px`, 900);
     };
+    setExportHook((blob, name) => this.exportHook(blob, name));
     this.editor.onContextMenu = (sp, info) => this.showContextMenu(sp, info);
     this.editor.onPointerStart = () => this.hideContextMenu();
     this.editor.onCut = (mode, pts) => this.runCut(mode, pts);
@@ -1043,6 +1045,8 @@ class App {
       item('Desde Google Drive…', () => this.importFromDrive()),
       item('Cuenta de Google y Drive…', () => this.configureDrive()),
       h('div', { class: 'mh' }, 'Exportar'),
+      item(`Destino de las exportaciones: ${EXPORT_TARGETS[this.settings.exportTarget] || EXPORT_TARGETS.device} → cambiar`, () => this.cycleExportTarget()),
+      this.settings.exportTarget && this.settings.exportTarget !== 'device' && item(`Carpeta de Drive para exportar: ${this.settings.exportDriveFolder?.name || '(sin elegir)'}…`, () => this.pickExportFolder().catch((err) => this.message(`Error: ${err.message}`, 7000))),
       gis && item('GeoPackage (todas las capas, con estilo QGIS)', () => this.exportGpkg()),
       gis && item('Simbología QGIS (.qlr) + GeoPackage', () => this.exportQLR()),
       gis && item('Estilo QGIS (.qml) de la capa activa', () => this.exportQML()),
@@ -3182,6 +3186,66 @@ class App {
     b.classList.toggle('on', isSignedIn());
     b.textContent = u?.name ? u.name[0].toUpperCase() : 'G';
     b.dataset.tip = u ? `Google: ${u.name} (${u.email})${isSignedIn() ? '' : ' · sesión vencida'}` : 'Cuenta de Google / Drive';
+  }
+
+  /** Elegir la carpeta de Drive donde van las exportaciones (hay que estar con la sesión iniciada). */
+  async pickExportFolder() {
+    const { googleClientId: clientId, googleApiKey: apiKey } = this.settings;
+    if (!clientId) {
+      this.message('Primero configura tu cuenta de Google (ID de cliente)', 6000);
+      this.configureDrive();
+      return null;
+    }
+    const gd = await import('./io/gdrive.js');
+    await gd.ensureSignedIn(clientId);
+    this.updateGoogleButton();
+    const folder = await gd.pickDriveFolder({ clientId, apiKey, startIn: this.settings.exportDriveFolder?.id || this.settings.driveFolder?.id || null });
+    if (folder) {
+      this.saveSettings({ exportDriveFolder: folder });
+      this.message(`Las exportaciones se guardarán en Drive: «${folder.name}»`, 4000);
+    }
+    return folder;
+  }
+
+  /** Destino de las exportaciones: este dispositivo → Google Drive → ambos. */
+  async cycleExportTarget() {
+    const order = ['device', 'drive', 'both'];
+    const cur = this.settings.exportTarget || 'device';
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    if (next !== 'device' && !this.settings.exportDriveFolder) {
+      try {
+        const f = await this.pickExportFolder();
+        if (!f) return this.message('Sin carpeta de Drive no se puede exportar allí: el destino sigue siendo ' + EXPORT_TARGETS[cur], 5000);
+      } catch (err) {
+        return this.message(`Error: ${err.message}`, 7000);
+      }
+    }
+    this.saveSettings({ exportTarget: next });
+    this.message(`Exportaciones: ${EXPORT_TARGETS[next]}`, 3500);
+  }
+
+  /**
+   * Llamado por cada exportación. Con destino Drive (o ambos) sube el archivo a la carpeta
+   * elegida; si no se puede (sin sesión, sin red), lo descarga al dispositivo para no perderlo.
+   * Devuelve true si el archivo ya no hay que descargarlo.
+   */
+  exportHook(blob, name) {
+    const target = this.settings.exportTarget || 'device';
+    const folder = this.settings.exportDriveFolder;
+    if (target === 'device' || !folder) return false;
+    (async () => {
+      const gd = await import('./io/gdrive.js');
+      try {
+        if (!gd.isSignedIn()) throw new Error('la sesión de Google venció (Archivo → Cuenta de Google y Drive)');
+        this.message(`Subiendo ${name} a Google Drive…`, 0);
+        const r = await gd.uploadDriveFile({ name, mimeType: blob.type || 'application/octet-stream', data: blob, parentId: folder.id });
+        this.message(`Exportado a Google Drive: «${folder.name}» / ${r.name}`, 6000);
+      } catch (err) {
+        this.message(`No se pudo subir a Drive (${err.message}); se descarga al dispositivo`, 8000);
+        if (target === 'drive') saveLocal(blob, name);
+      }
+    })();
+    return target === 'drive';
   }
 
   /**

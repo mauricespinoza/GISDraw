@@ -1199,7 +1199,7 @@ export class LayoutEditor {
         holder.remove();
       }
       pdf.setProperties({ title: L.title || 'Mapa', creator: 'GISDrawer' });
-      pdf.save(`${name}.pdf`);
+      download(pdf.output('blob'), `${name}.pdf`, 'application/pdf');
     }
     this.app.message(`${kind.toUpperCase()} exportado`);
   }
