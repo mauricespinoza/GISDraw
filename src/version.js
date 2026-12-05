@@ -3,13 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v87';
+export const APP_VERSION = 'v88';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
-  ['v87', 'Recorte de imágenes con asas: «✂ Recortar» en la barra de arriba muestra 8 asas (esquinas y medios de los lados) que se arrastran para recortar; lo oculto se ve sombreado y el recorte se puede deshacer o cambiar después. Enter, Esc o un toque fuera terminan. Además, al seleccionar una imagen (objeto o capa raster) la barra trae el botón «🗑 Eliminar»'],
+  ['v88', 'Recorte de imágenes con asas: «✂ Recortar» en la barra de arriba muestra 8 asas (esquinas y medios de los lados) que se arrastran para recortar; lo oculto se ve sombreado y el recorte se puede deshacer o cambiar después. Enter, Esc o un toque fuera terminan. Además, al seleccionar una imagen (objeto o capa raster) la barra trae el botón «🗑 Eliminar»'],
   ['v85', 'Tablet: doble toque con el lápiz o el dedo sobre un texto lo edita (en el lienzo y en el layout). En la lista de capas, con lápiz o dedo arrastrar desplaza la lista; para reordenar hay que mantener pulsado el nombre un momento y luego arrastrar'],
   ['v84', 'Etiquetas de geocronología: en Etiquetas, tipo «Geocronología (edad ± error)» rotula un campo de edad y uno de error («6.7 ± 0.4», decimales y unidad opcionales) en una caja junto al punto, con fuente, tamaño, color (fijo o el del símbolo de cada punto), caja con fondo y borde, y línea guía desde el punto. Con Selección (V) cada caja se arrastra y la línea sigue apuntando a ella; la posición queda guardada y sale igual en el layout, el PDF y el QML de QGIS'],
   ['v83', 'Selección múltiple con Mayús también en la herramienta Nodos: Mayús + clic (o «Añadir a selección») suma o quita una forma sin perder las demás, y Mayús + clic en el vacío no borra la selección. Mayús + dos clics rápidos ya no se toma como doble clic (antes dejaba un solo objeto y saltaba a Nodos)'],
