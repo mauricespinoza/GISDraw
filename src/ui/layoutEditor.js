@@ -89,9 +89,35 @@ export class LayoutEditor {
     st.addEventListener('pointercancel', (e) => this.onUp(e, true));
     st.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     st.addEventListener('contextmenu', (e) => e.preventDefault());
-    st.addEventListener('dblclick', (e) => {
+    const dblText = (e) => {
       const el = e.target.closest?.('[data-el^="text:"]');
       if (el) this.editText(el.dataset.el.slice(5));
+    };
+    st.addEventListener('dblclick', (e) => {
+      if (performance.now() - (this.synthDbl || -1e9) < 800) return;
+      dblText(e);
+    });
+    // doble toque con lápiz o dedo (Safari/iPad no envía `dblclick`)
+    st.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') this.tapDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+    });
+    st.addEventListener('pointerup', (e) => {
+      const d = this.tapDown;
+      this.tapDown = null;
+      if (e.pointerType === 'mouse' || !d || d.id !== e.pointerId) return;
+      const now = performance.now();
+      if (now - d.t > 500 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) {
+        this.lastTapUp = null;
+        return;
+      }
+      const lt = this.lastTapUp;
+      if (lt && now - lt.t < 450 && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 28) {
+        this.lastTapUp = null;
+        this.synthDbl = now;
+        dblText(e);
+        return;
+      }
+      this.lastTapUp = { t: now, x: e.clientX, y: e.clientY };
     });
     // en captura: con el layout abierto, Supr / flechas no deben tocar el dibujo de atrás
     window.addEventListener(

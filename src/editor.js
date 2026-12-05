@@ -518,7 +518,32 @@ export class Editor {
     });
     h.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     h.addEventListener('contextmenu', (e) => e.preventDefault());
-    h.addEventListener('dblclick', (e) => this.onDoubleClick(e));
+    h.addEventListener('dblclick', (e) => {
+      if (performance.now() - (this.synthDbl || -1e9) < 800) return; // ya resuelto como doble toque
+      this.onDoubleClick(e);
+    });
+    // doble toque con lápiz o dedo: Safari/iPad no envía `dblclick` para ellos
+    h.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      this.tapDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+    });
+    h.addEventListener('pointerup', (e) => {
+      const d = this.tapDown;
+      this.tapDown = null;
+      if (e.pointerType === 'mouse' || !d || d.id !== e.pointerId) return;
+      const now = performance.now();
+      if (now - d.t > 500 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) return this.lastTapUp && (this.lastTapUp = null);
+      const lt = this.lastTapUp;
+      if (lt && now - lt.t < 450 && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 28) {
+        this.lastTapUp = null;
+        if (this.tool === 'select' || this.tool === 'node' || this.tool === 'text') {
+          this.synthDbl = now;
+          this.onDoubleClick(e);
+        }
+        return;
+      }
+      this.lastTapUp = { t: now, x: e.clientX, y: e.clientY };
+    });
     // Safari: el pellizco del trackpad llega como gesture*
     h.addEventListener('gesturestart', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => this.onKey(e));

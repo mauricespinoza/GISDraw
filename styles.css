@@ -877,9 +877,9 @@ body {
   user-select: none;
 }
 
-/* el nombre es el asa para arrastrar con el dedo; el resto de la fila sigue desplazando la lista */
+/* con lápiz o dedo, arrastrar desplaza la lista; para reordenar hay que mantener pulsado el nombre */
 .layer .name {
-  touch-action: none;
+  touch-action: pan-y;
 }
 
 .layer.dragging {

@@ -3,13 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v84';
+export const APP_VERSION = 'v85';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
-  ['v84', 'Etiquetas de geocronología: en Etiquetas, tipo «Geocronología (edad ± error)» rotula un campo de edad y uno de error («6.7 ± 0.4», decimales y unidad opcionales) en una caja junto al punto, con fuente, tamaño, color (fijo o el del símbolo de cada punto), caja con fondo y borde, y línea guía desde el punto. Con Selección (V) cada caja se arrastra y la línea sigue apuntando a ella; la posición queda guardada y sale igual en el layout, el PDF y el QML de QGIS'],
+  ['v85', 'Etiquetas de geocronología: en Etiquetas, tipo «Geocronología (edad ± error)» rotula un campo de edad y uno de error («6.7 ± 0.4», decimales y unidad opcionales) en una caja junto al punto, con fuente, tamaño, color (fijo o el del símbolo de cada punto), caja con fondo y borde, y línea guía desde el punto. Con Selección (V) cada caja se arrastra y la línea sigue apuntando a ella; la posición queda guardada y sale igual en el layout, el PDF y el QML de QGIS'],
   ['v83', 'Selección múltiple con Mayús también en la herramienta Nodos: Mayús + clic (o «Añadir a selección») suma o quita una forma sin perder las demás, y Mayús + clic en el vacío no borra la selección. Mayús + dos clics rápidos ya no se toma como doble clic (antes dejaba un solo objeto y saltaba a Nodos)'],
   ['v82', 'Exportar imagen PNG/JPG/TIFF/WebP y PNG del layout sin deformación: el mapa base, el relieve y las capas de imagen se achican o agrandan en proporción (antes, en hojas grandes o a muchos dpi, el ancho y el alto se recortaban por separado y el mapa salía aplastado); el SVG se dibuja a su tamaño exacto en píxeles y el PNG del layout guarda sus dpi'],
   ['v81', 'Capas: cada fila tiene una casilla para marcar varias capas y eliminarlas juntas con un solo botón «Eliminar N capa(s)» (un solo paso de deshacer); además, al agrupar elementos de capas distintas, el grupo queda en la capa superior'],
