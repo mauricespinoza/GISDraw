@@ -2337,3 +2337,8 @@ body {
 #btn-north .ico {
   transform: rotate(var(--north-rot, 0deg));
 }
+
+.gwarn {
+  color: #a3341f;
+  font-weight: 600;
+}

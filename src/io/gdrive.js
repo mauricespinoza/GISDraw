@@ -37,7 +37,38 @@ export function parseDriveId(link) {
 /** Número de proyecto de Google Cloud (el prefijo numérico del ID de cliente). */
 export const appIdOf = (clientId) => /^(\d+)-/.exec(clientId || '')?.[1] || null;
 
-async function accessToken(clientId, { prompt = '', hint = '' } = {}) {
+const CLIENT_ID_RE = /\d+-[a-z0-9]+\.apps\.googleusercontent\.com/i;
+
+/**
+ * ID de cliente OAuth limpio a partir de lo que se pegó: quita espacios y
+ * comillas, y lo saca de un texto más largo (el JSON descargado de Google
+ * Cloud, una URL, «client_id=…»). Si no encuentra uno, devuelve el texto
+ * recortado tal cual (para poder avisar qué está mal).
+ */
+export function normalizeClientId(text) {
+  const s = String(text || '').trim();
+  const m = CLIENT_ID_RE.exec(s);
+  return m ? m[0].toLowerCase() : s.replace(/^["'\s]+|["'\s]+$/g, '');
+}
+
+/**
+ * Qué está mal en un ID de cliente, o null si tiene la forma correcta.
+ * (Si tiene la forma correcta pero Google responde «Error 401: invalid_client»,
+ * el cliente no existe: se borró, es de otro proyecto o le falta un carácter.)
+ */
+export function clientIdProblem(text) {
+  const s = normalizeClientId(text);
+  if (!s) return 'Falta el ID de cliente de Google (Cuenta de Google → Configuración)';
+  if (/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(s)) return null;
+  if (/^GOCSPX-/i.test(s)) return 'Pegaste el «secreto del cliente» (GOCSPX-…), no el ID de cliente. El ID termina en .apps.googleusercontent.com';
+  if (/^AIza/.test(s)) return 'Pegaste la clave de API (AIza…) en el campo del ID de cliente. El ID termina en .apps.googleusercontent.com';
+  return 'El ID de cliente de Google no tiene la forma correcta: debe ser como 123456789-abc….apps.googleusercontent.com (Cuenta de Google → Configuración)';
+}
+
+async function accessToken(rawClientId, { prompt = '', hint = '' } = {}) {
+  const problem = clientIdProblem(rawClientId);
+  if (problem) throw new Error(problem);
+  const clientId = normalizeClientId(rawClientId);
   if (token && token.expires > Date.now() + 60_000) return token.value;
   await loadScript('https://accounts.google.com/gsi/client');
   const oauth = globalThis.google?.accounts?.oauth2;
@@ -77,7 +108,8 @@ export const isSignedIn = () => !!(token && token.expires > Date.now() + 60_000)
  * @returns {Promise<{name: string, email: string, picture: string}>}
  */
 export async function signIn(clientId, { account = false } = {}) {
-  if (!clientId) throw new Error('Falta el ID de cliente de Google (Cuenta de Google → Configuración)');
+  const problem = clientIdProblem(clientId);
+  if (problem) throw new Error(problem);
   const last = googleUser();
   // «account»: dejar elegir otra cuenta; si no, se reutiliza la última sin volver a preguntar
   const tok = await accessToken(clientId, account ? { prompt: 'select_account' } : { hint: last?.email || '' });
@@ -122,7 +154,8 @@ async function loadPicker() {
  * @returns {Promise<{id: string, name: string, mimeType: string}[]>} vacío si se cancela.
  */
 export async function pickDriveFiles({ clientId, apiKey, multiple = true }) {
-  if (!clientId) throw new Error('Falta el ID de cliente de Google (Archivo → Configurar Google Drive)');
+  const problem = clientIdProblem(clientId);
+  if (problem) throw new Error(problem);
   const [tok] = await Promise.all([accessToken(clientId), loadPicker()]);
   const P = globalThis.google.picker;
   return new Promise((resolve) => {
