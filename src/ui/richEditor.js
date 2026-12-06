@@ -199,9 +199,12 @@ export function openRichEditor({ host, rect, shape, fontPx, color, isNew = false
   const boldB = btn('B', 'Negrita', () => toggle('bold'), 'b');
   const italicB = btn('I', 'Cursiva', () => toggle('italic'), 'i');
   const hint = h('span', { class: 'rt-hint' }, 'Selecciona parte del texto');
+  // asa para mover el cuadro (ratón, dedo o lápiz); también sirve el fondo de la barra
+  const grip = h('span', { class: 'rt-grip', title: 'Arrastra para mover el cuadro', 'aria-label': 'Mover el cuadro de texto', role: 'button' }, '⠿');
   const bar = h(
     'div',
     { class: 'rt-bar' },
+    grip,
     colorIn,
     sizeIn,
     h('span', { class: 'rt-u' }, 'pt'),
@@ -217,6 +220,49 @@ export function openRichEditor({ host, rect, shape, fontPx, color, isNew = false
   const wrap = h('div', { class: 'rt-wrap' }, bar, edit);
   Object.assign(wrap.style, { left: `${rect.left}px`, top: `${Math.max(4, rect.top - 44)}px`, width: `${Math.max(240, rect.width)}px` });
   host.append(wrap);
+
+  /* --- mover el cuadro arrastrándolo --- */
+  /** Deja el cuadro entero dentro del contenedor (si no cabe, pegado arriba a la izquierda). */
+  const clampInto = (left, top) => {
+    const maxL = Math.max(0, host.clientWidth - wrap.offsetWidth);
+    const maxT = Math.max(0, host.clientHeight - wrap.offsetHeight);
+    return [Math.min(Math.max(0, left), maxL), Math.min(Math.max(0, top), maxT)];
+  };
+  const place = (left, top) => {
+    const [l, t] = clampInto(left, top);
+    wrap.style.left = `${l}px`;
+    wrap.style.top = `${t}px`;
+  };
+  let drag = null;
+  const canDragFrom = (el) => el === grip || el === bar || el === hint;
+  bar.addEventListener('pointerdown', (e) => {
+    if (!canDragFrom(e.target) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault(); // sin perder la selección del texto ni el foco
+    e.stopPropagation();
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: wrap.offsetLeft, top: wrap.offsetTop };
+    try {
+      bar.setPointerCapture(e.pointerId);
+    } catch {}
+    wrap.classList.add('dragging');
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    place(drag.left + e.clientX - drag.x, drag.top + e.clientY - drag.y);
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    wrap.classList.remove('dragging');
+    try {
+      bar.releasePointerCapture(e.pointerId);
+    } catch {}
+  };
+  bar.addEventListener('pointerup', endDrag);
+  bar.addEventListener('pointercancel', endDrag);
+  const onResize = () => place(wrap.offsetLeft, wrap.offsetTop);
+  window.addEventListener('resize', onResize);
+  place(wrap.offsetLeft, wrap.offsetTop);
 
   /* --- selección y modelo --- */
   const sync = () => {
@@ -301,6 +347,7 @@ export function openRichEditor({ host, rect, shape, fontPx, color, isNew = false
     closed = true;
     document.removeEventListener('selectionchange', refreshBar);
     document.removeEventListener('pointerdown', outside, true);
+    window.removeEventListener('resize', onResize);
     sync();
     const res = { text, runs };
     wrap.remove();
@@ -327,5 +374,5 @@ export function openRichEditor({ host, rect, shape, fontPx, color, isNew = false
   if (isNew) selectOffsets(edit, 0, text.length);
   else selectOffsets(edit, text.length, text.length);
   refreshBar();
-  return { close, edit, wrap, patch, scale, toggle, model: () => ({ ...readModel(edit) }), setSelection: (a, b) => selectOffsets(edit, a, b), refreshBar, effectiveScale };
+  return { close, edit, wrap, patch, scale, toggle, model: () => ({ ...readModel(edit) }), move: place, setSelection: (a, b) => selectOffsets(edit, a, b), refreshBar, effectiveScale };
 }

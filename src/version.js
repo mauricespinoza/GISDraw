@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v89';
+export const APP_VERSION = 'v90';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v90', 'El cuadro de edición de texto (en el mapa y en el layout) se puede mover: se arrastra desde el asa ⠿ o el fondo de su barra de formato, con ratón, dedo o lápiz, y nunca se sale de la pantalla'],
   ['v89', 'Tablet: con un dedo apoyado en la pantalla mientras se arrastra con el lápiz, el objeto se mueve recto (solo horizontal o vertical), igual que con Mayús; también gira de a 15°, escala proporcional y dibuja figuras regulares. El dedo apoyado ya no desplaza el mapa ni corta el arrastre del lápiz'],
   ['v88', 'Google Drive: el ID de cliente se limpia al pegarlo (comillas, espacios, JSON de Google Cloud) y la app avisa antes de abrir Google si lo pegado no es un ID de cliente (por ejemplo, el secreto GOCSPX-… o la clave de API). La configuración explica qué hacer ante «Error 401: invalid_client» u «origin_mismatch»'],
   ['v87', 'Recorte de imágenes con asas: «✂ Recortar» en la barra de arriba muestra 8 asas (esquinas y medios de los lados) que se arrastran para recortar; lo oculto se ve sombreado y el recorte se puede deshacer o cambiar después. Enter, Esc o un toque fuera terminan. Además, al seleccionar una imagen (objeto o capa raster) la barra trae el botón «🗑 Eliminar»'],
