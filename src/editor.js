@@ -567,6 +567,11 @@ export class Editor {
     return this.view.hostToStage(...this.hostPoint(e));
   }
 
+  /** ¿Hay un dedo apoyado mientras el lápiz arrastra? Hace las veces de Mayús. */
+  fingerHeld(e) {
+    return e?.pointerType === 'pen' && [...this.pointers.values()].some((q) => q.type === 'touch');
+  }
+
   isToolPointer(e) {
     if (e.pointerType === 'pen') return true;
     if (e.pointerType === 'mouse') return e.button === 0 && !this.spaceDown;
@@ -588,6 +593,12 @@ export class Editor {
       else this.tapSession.max = Math.max(this.tapSession.max, n);
     }
     if (e.pointerType === 'pen') this.penSeen = true;
+    // un dedo que se apoya mientras el lápiz arrastra no desplaza ni abre menús: es el
+    // modificador (como Mayús) para mover recto
+    if (e.pointerType === 'touch' && this.drag?.pen != null && [...this.pointers.values()].filter((q) => q.type === 'touch').length === 1) {
+      this.clearLongPress();
+      return;
+    }
     this.inputType = e.pointerType;
     this.onPointerStart?.();
 
@@ -622,7 +633,14 @@ export class Editor {
       this.drag = { mode: 'pan', last: sp, fingerTap: e.pointerType === 'touch', start: sp, t: performance.now() };
       return;
     }
+    // el lápiz baja con un dedo ya apoyado: lo que empezó el dedo (desplazar) se deja y el
+    // dedo pasa a ser el modificador
+    if (e.pointerType === 'pen' && this.drag && this.drag.mode !== 'pinch') {
+      if (this.drag.mode === 'pan') this.drag = null;
+      else this.cancelDrag();
+    }
     this.toolDown(e, sp);
+    if (e.pointerType === 'pen' && this.drag && this.drag.mode !== 'pan' && this.drag.mode !== 'pinch') this.drag.pen = e.pointerId;
   }
 
   onMove(e) {
@@ -636,6 +654,8 @@ export class Editor {
     if (p && this.tapSession && Math.hypot(sp[0] - p.start[0], sp[1] - p.start[1]) > 14) this.tapSession.moved = true;
     if (this.lp && this.lp.id === e.pointerId && Math.hypot(sp[0] - this.lp.sp[0], sp[1] - this.lp.sp[1]) > TAP_MOVE) this.clearLongPress();
     const d = this.drag;
+    // arrastre del lápiz: el dedo apoyado (modificador) no lo mueve
+    if (d?.pen != null && e.pointerId !== d.pen) return;
 
     if (d?.mode === 'pinch') {
       const touches = [...this.pointers.values()].filter((q) => q.type === 'touch');
@@ -711,6 +731,8 @@ export class Editor {
     this.endTapSession(cancelled);
     const d = this.drag;
     if (!d) return;
+    // soltar el dedo modificador no termina el arrastre del lápiz
+    if (d.pen != null && e.pointerId !== d.pen) return;
     if (d.mode === 'pinch') {
       if ([...this.pointers.values()].filter((q) => q.type === 'touch').length < 2) this.drag = null;
       return;
@@ -996,9 +1018,12 @@ export class Editor {
   toolMove(e, sp) {
     const d = this.drag;
     const wp = this.view.toWorld(...sp);
+    // Mayús, o un dedo apoyado en la pantalla mientras arrastra el lápiz: mover recto,
+    // girar de a 15°, escalar proporcional, figuras regulares
+    const shift = e.shiftKey || this.fingerHeld(e);
     switch (d.mode) {
       case 'gradient':
-        this.shiftHeld = e.shiftKey;
+        this.shiftHeld = shift;
         this.gradientMove(sp);
         return;
       case 'move': {
@@ -1010,13 +1035,13 @@ export class Editor {
         }
         let dx = wp[0] - d.start[0];
         let dy = wp[1] - d.start[1];
-        if (e.shiftKey) {
+        if (shift) {
           if (Math.abs(dx) > Math.abs(dy)) dy = 0;
           else dx = 0;
         }
         if (Math.hypot(sp[0] - d.sp0[0], sp[1] - d.sp0[1]) > 3) d.moved = true;
         if (!d.moved) return;
-        [dx, dy] = this.moveGuides(d, dx, dy, { lockX: e.shiftKey && dx === 0, lockY: e.shiftKey && dy === 0 });
+        [dx, dy] = this.moveGuides(d, dx, dy, { lockX: shift && dx === 0, lockY: shift && dy === 0 });
         const map = new Map(d.shapes.map((s) => [s.id, translateShape(s, dx, dy)]));
         this.history.preview(replaceShapes(d.base, map));
         return;
@@ -1091,7 +1116,7 @@ export class Editor {
         const fy = handle.includes('n') ? box.y + box.h : box.y;
         let sx = handle.includes('e') || handle.includes('w') ? (wp[0] - anchor.x) / (fx - anchor.x || 1) : 1;
         let sy = handle.includes('n') || handle.includes('s') ? (wp[1] - anchor.y) / (fy - anchor.y || 1) : 1;
-        if (e.shiftKey || d.shapes.some((s) => s.type === 'text')) {
+        if (shift || d.shapes.some((s) => s.type === 'text')) {
           // proporcional: en esquinas manda el eje que más cambió; en bordes, ese eje
           let k;
           if (handle.length === 2) k = Math.max(Math.abs(sx), Math.abs(sy));
@@ -1110,7 +1135,7 @@ export class Editor {
         const a0 = Math.atan2(d.start[1] - d.center.y, d.start[0] - d.center.x);
         const a1 = Math.atan2(wp[1] - d.center.y, wp[0] - d.center.x);
         let deg = ((a1 - a0) * 180) / Math.PI;
-        if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+        if (shift) deg = Math.round(deg / 15) * 15;
         d.deg = deg;
         const map = new Map(d.shapes.map((s) => [s.id, rotateShape(s, d.center, deg)]));
         this.history.preview(replaceShapes(d.base, map));
@@ -1163,7 +1188,7 @@ export class Editor {
       }
       case 'create': {
         let end = ['line', 'arrow'].includes(this.tool) ? this.snapPoint(wp).point : this.guidePoint(wp);
-        if (e.shiftKey) end = constrain(d.start, end, this.tool);
+        if (shift) end = constrain(d.start, end, this.tool);
         this.preview = { kind: this.tool, start: d.start, end, fromCenter: e.altKey };
         this.changed();
         return;
