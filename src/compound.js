@@ -16,12 +16,12 @@ export const COMPOUND_HALO = { halo: true, haloColor: '#ffffff', haloWidth: 0.5,
 
 /** Grupo nuevo de forma compuesta. Si algún hijo traía halo de trazo, el halo pasa al conjunto. */
 export function makeCompound(children) {
-  const withCasing = children.find((c) => c.type === 'path' && c.style?.casing);
+  const withCasing = children.find((c) => (c.type === 'path' || c.type === 'point') && c.style?.casing);
   const halo = withCasing
     ? { halo: true, haloColor: withCasing.style.casingColor || '#ffffff', haloWidth: withCasing.style.casingWidth || 0.5, haloOpacity: withCasing.style.casingOpacity ?? 1 }
     : { ...COMPOUND_HALO };
   // el halo de cada forma se apaga: si no, cada una seguiría con el suyo
-  const kids = children.map((c) => (c.type === 'path' && c.style?.casing ? { ...c, style: { ...c.style, casing: false } } : c));
+  const kids = children.map((c) => ((c.type === 'path' || c.type === 'point') && c.style?.casing ? { ...c, style: { ...c.style, casing: false } } : c));
   return { ...makeGroup(kids, { name: 'Forma compuesta' }), compound: true, ...halo };
 }
 
