@@ -8,7 +8,7 @@
  */
 
 import { allTopShapes, findTopShape, mergeFields, replaceShapes } from './doc.js';
-import { cloneNode, cloneShape, makeGroup, newId, reflectShape, rotateShape, scaleShape, scaleSizes, shapeBBox, splitNodes, translateShape, unionBBox, walkShapes } from './vector.js';
+import { cloneNode, cloneShape, makeGroup, newId, reflectShape, rotateShape, scaleShape, measure, scaleSizes, shapeBBox, splitNodes, translateShape, unionBBox, walkShapes } from './vector.js';
 
 /* ------------------------------------------------------------ portapapeles */
 
@@ -348,6 +348,7 @@ export const SAME_CRITERIA = {
   font: 'Texto: misma fuente (tipografía, tamaño y estilo)',
   textColor: 'Texto: mismo color',
   textContent: 'Texto: mismo contenido',
+  length: 'Misma longitud (línea o perímetro)',
   name: 'Mismo nombre',
   attr: 'Mismo valor de atributo…',
   layer: 'Todo en la misma capa',
@@ -405,11 +406,42 @@ function sameKey(shape, criterion, field) {
   }
 }
 
+/** Tolerancia relativa por defecto de «Misma longitud» (1 %). */
+export const LENGTH_TOLERANCE = 0.01;
+
+/** Longitud de una línea o perímetro de un polígono, con su clase; `null` si no es un trazado. */
+function lengthOf(shape) {
+  if (shape.type !== 'path' || !shape.nodes || shape.nodes.length < 2) return null;
+  const { length } = measure(shape);
+  return length > 0 ? { kind: shape.closed ? 'polygon' : 'line', length } : null;
+}
+
+/**
+ * «Misma longitud»: líneas con líneas y polígonos (por su perímetro) con
+ * polígonos, cuya longitud difiere de la de alguna referencia en no más de
+ * `tolerance` (relativa, 0.01 = ±1 %).
+ */
+function selectSameLength(doc, refs, scope, tolerance) {
+  const tol = Math.max(0, Number(tolerance) || 0);
+  const ref = refs.map((r) => lengthOf(r.shape)).filter(Boolean);
+  if (!ref.length) return new Set();
+  const layers = new Set(refs.map((r) => r.layer.id));
+  const out = new Set();
+  for (const { layer, shape } of allTopShapes(doc, { unlockedOnly: true })) {
+    if (scope === 'layer' && !layers.has(layer.id)) continue;
+    const m = lengthOf(shape);
+    if (!m) continue;
+    // margen mínimo absoluto para absorber el error del aplanado de curvas
+    if (ref.some((r) => r.kind === m.kind && Math.abs(r.length - m.length) <= tol * Math.max(r.length, m.length) + 1e-9 * r.length)) out.add(shape.id);
+  }
+  return out;
+}
+
 /**
  * Ids de todo lo que coincide con alguno de los objetos de referencia.
  * `scope`: 'layer' (solo la capa de la referencia) | 'all' (capas visibles y desbloqueadas)
  */
-export function selectSame(doc, refIds, criterion, { scope = 'all', field = '' } = {}) {
+export function selectSame(doc, refIds, criterion, { scope = 'all', field = '', tolerance = LENGTH_TOLERANCE } = {}) {
   const refs = [...refIds].map((id) => findTopShape(doc, id)).filter(Boolean);
   if (!refs.length) return new Set();
   if (criterion === 'layer') {
@@ -420,6 +452,7 @@ export function selectSame(doc, refIds, criterion, { scope = 'all', field = '' }
         .map((x) => x.shape.id),
     );
   }
+  if (criterion === 'length') return selectSameLength(doc, refs, scope, tolerance);
   const keys = new Set(refs.map((r) => sameKey(r.shape, criterion, field)));
   keys.delete(null);
   if (!keys.size) return new Set();

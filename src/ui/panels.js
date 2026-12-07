@@ -1404,7 +1404,7 @@ export class Panels {
       if (next && next !== this.doc) app.history.commit(next);
     };
     const vectors = this.doc.layers.filter((l) => l.kind === 'vector');
-    const sameState = this.sameState || (this.sameState = { criterion: 'fillstroke', scope: 'all', field: '' });
+    const sameState = this.sameState || (this.sameState = { criterion: 'fillstroke', scope: 'all', field: '', tolPct: 1 });
     const attrState = this.attrState || (this.attrState = { field: '', op: '=', value: '' });
     const active = findLayer(this.doc, this.doc.activeLayerId);
     const fieldsOf = (l) => Object.fromEntries((l?.fields || []).map((f) => [f, f]));
@@ -1519,10 +1519,13 @@ export class Panels {
         sameState.criterion === 'attr'
           ? row('Campo', select({ '': '—', ...fieldsOf(findLayer(this.doc, ed.selectedShapes()[0] ? app.layerOf(ed.selectedShapes()[0].id)?.id : this.doc.activeLayerId)) }, sameState.field, (v) => (sameState.field = v)))
           : null,
+        sameState.criterion === 'length'
+          ? row('Tolerancia (± %)', num(sameState.tolPct ?? 1, (v) => v >= 0 && (sameState.tolPct = v), { step: 0.5, min: 0, slide: [0, 20] }))
+          : null,
         row('Alcance', select({ all: 'Todas las capas visibles', layer: 'Solo la capa del objeto' }, sameState.scope, (v) => (sameState.scope = v))),
         btn('Seleccionar', () => {
           if (!n) return app.message('Selecciona primero un objeto de referencia');
-          ed.setSelection(selectSame(this.doc, ids, sameState.criterion, { scope: sameState.scope, field: sameState.field }));
+          ed.setSelection(selectSame(this.doc, ids, sameState.criterion, { scope: sameState.scope, field: sameState.field, tolerance: (sameState.tolPct ?? 1) / 100 }));
           app.message(`${ed.selection.size} objeto(s) seleccionado(s)`);
         }, 'primary'),
       ),
