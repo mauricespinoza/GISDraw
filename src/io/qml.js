@@ -671,7 +671,10 @@ export function styleToSymbolXml(st, kind, name) {
     const layers = [];
     if (st.wavy && st.waveAmp > 0 && st.waveLen > 0) layers.push(waveLayer(st));
     else {
-      if (st.casing) layers.push(lineLayer(st, { width: st.strokeWidth + 2 * st.casingWidth, color: st.casingColor, opacity: st.strokeOpacity, dash: st.dash }));
+      const stroked = st.stroke && st.stroke !== 'none' && st.strokeWidth > 0;
+      if (st.casing && stroked) layers.push(lineLayer(st, { width: st.strokeWidth + 2 * st.casingWidth, color: st.casingColor, opacity: st.strokeOpacity, dash: st.dash }));
+      // sin trazo, el halo sigue la traza solo
+      else if (st.casing && st.casingWidth > 0) layers.push(lineLayer(st, { width: 2 * st.casingWidth, color: st.casingColor, opacity: st.casingOpacity ?? 1, dash: 'solid' }));
       layers.push(lineLayer(st, { width: st.strokeWidth, color: st.stroke, opacity: st.strokeOpacity, dash: st.dash }));
     }
     if (st.ornament && st.ornament !== 'none') layers.push(ornamentLayer(st));
@@ -701,6 +704,9 @@ export function styleToSymbolXml(st, kind, name) {
           : lineLayer(st, { width: cw, color: st.casingColor, opacity: (st.casingOpacity ?? 1) * (st.strokeOpacity ?? 1), offset: (st.align === 'inside' ? -1 : 1) * (st.strokeWidth + cw / 2), dash: st.dash });
       outline = cas + outline;
     }
+  } else if (st.casing && st.casingWidth > 0) {
+    // sin trazo, el halo rodea el relleno por fuera
+    outline = lineLayer(st, { width: st.casingWidth, color: st.casingColor, opacity: st.casingOpacity ?? 1, offset: st.casingWidth / 2, dash: 'solid' });
   }
   return `<symbol type="fill" name="${name}" alpha="${st.opacity ?? 1}" clip_to_extent="1" force_rhr="1">${fillLayer}${pattern}${outline}</symbol>`;
 }

@@ -741,7 +741,7 @@ export class Panels {
       row('Halo', check('Activado', s.casing, fin('casing')), color(s.casingColor || '#ffffff', live('casingColor'), fin('casingColor'))),
       s.casing ? row('Ancho halo (mm)', num(s.casingWidth, fin('casingWidth'), { step: 0.05, min: 0, slide: [0, 3], oninput: live('casingWidth') })) : null,
       s.casing ? row('Opacidad halo', ...slider({ min: 0, max: 100, value: Math.round((s.casingOpacity ?? 1) * 100), fmt: (v) => `${v}%`, oninput: (v) => live('casingOpacity')(v / 100), onchange: (v) => fin('casingOpacity')(v / 100) })) : null,
-      h('p', { class: 'hint' }, 'El halo del trazo (en líneas y en el borde de polígonos) se agrega a cada lado, por debajo: el centro conserva el color del trazo. Útil para que se lea sobre una imagen oscura.'),
+      h('p', { class: 'hint' }, 'El halo del trazo (en líneas y en el borde de polígonos) se agrega a cada lado, por debajo: el centro conserva el color del trazo. Útil para que se lea sobre una imagen oscura. Sin trazo también funciona: rodea el relleno por fuera (polígonos y puntos) o sigue la traza (líneas).'),
       h('p', { class: 'hint' }, 'El borde de polígonos crece solo hacia afuera: aumentar el grosor nunca resta superficie visible al relleno.'),
     );
 

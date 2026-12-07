@@ -409,6 +409,10 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
       }
       group.push(`<path d="${d}" fill="url(#${pid})" fill-rule="evenodd" stroke="none"/>`);
     }
+    if (!hasStroke && s.casing && (s.casingWidth || 0) > 0) {
+      // sin trazo, el halo sigue el contorno del relleno: una banda solo por fuera
+      group.unshift(`<path d="${d}" fill="none" stroke="${esc(s.casingColor || '#ffffff')}" stroke-opacity="${s.casingOpacity ?? 1}" stroke-width="${r2(2 * s.casingWidth * ctx.mmToPx)}" stroke-linejoin="${s.join || 'round'}" clip-path="url(#${outsideClip(shape, d, ctx)})"/>`);
+    }
     if (hasStroke) {
       const align = s.align || 'outside';
       // halo del trazo (como el de una línea): una banda a cada lado, por debajo, que deja el centro con el color del trazo
@@ -444,10 +448,11 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
     }
     group.push(orn.halo);
     // halo de línea (casing): cubre a ambos lados y deja el centro con el color del trazo
-    if (s.casing && hasStroke) {
-      const cw = wPx + 2 * (s.casingWidth || 0) * ctx.mmToPx;
-      const dash = dashArray(s, wPx);
-      const co = (s.casingOpacity ?? 1) * (s.strokeOpacity ?? 1);
+    // (sin trazo, el halo sigue la traza igual, liso y con su propia opacidad)
+    if (s.casing && (hasStroke || (s.casingWidth || 0) > 0)) {
+      const cw = (hasStroke ? wPx : 0) + 2 * (s.casingWidth || 0) * ctx.mmToPx;
+      const dash = hasStroke ? dashArray(s, wPx) : null;
+      const co = (s.casingOpacity ?? 1) * (hasStroke ? s.strokeOpacity ?? 1 : 1);
       group.push(
         `<path d="${d}" fill="none" stroke="${esc(s.casingColor)}" stroke-opacity="${co}" stroke-width="${r2(
           cw,
@@ -473,6 +478,16 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
   return `<g data-id="${shape.id}"${opacity}${blend}${extraAttrs}>${group.join('')}</g>`;
 }
 
+/** Recorte «todo menos el interior de `d`» (para bandas que solo se ven por fuera); devuelve su id. */
+function outsideClip(shape, d, ctx, suffix = 'o') {
+  const cid = `${ctx.uid}${suffix}${shape.id}`;
+  const W = ctx.viewW;
+  const H = ctx.viewH;
+  const big = `M${-W * 4} ${-H * 4}H${W * 5}V${H * 5}H${-W * 4}Z`;
+  ctx.defs.push(`<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path d="${big}${d}" clip-rule="evenodd"/></clipPath>`);
+  return cid;
+}
+
 /** Hash corto y estable de un texto, para ids de definiciones compartidas. */
 export function hashKey(str) {
   let h = 2166136261;
@@ -496,7 +511,18 @@ export function pointToSvg(shape, ctx, extraAttrs = '') {
       ? `stroke="${esc(linear ? s.fill !== 'none' ? s.fill : s.stroke : s.stroke)}" stroke-width="${r2(linear ? Math.max(wPx, r * 0.3) : wPx)}" stroke-linejoin="round"`
       : 'stroke="none"';
   const opacity = s.opacity != null && s.opacity < 1 ? ` opacity="${s.opacity}"` : '';
-  return `<g data-id="${shape.id}"${opacity}${extraAttrs}><path d="${d}" ${fill} ${stroke}/></g>`;
+  // halo del punto: una banda del color del halo que rodea el símbolo (con su borde, si lo tiene), por debajo
+  let halo = '';
+  if (s.casing && (s.casingWidth || 0) > 0) {
+    const cw = s.casingWidth * ctx.mmToPx;
+    const paint = `fill="none" stroke="${esc(s.casingColor || '#ffffff')}" stroke-opacity="${s.casingOpacity ?? 1}" stroke-linejoin="round"`;
+    if (linear) halo = `<path d="${d}" ${paint} stroke-width="${r2(Math.max(wPx, r * 0.3) + 2 * cw)}" stroke-linecap="round"/>`;
+    else {
+      const edge = s.stroke && s.stroke !== 'none' && wPx > 0 ? wPx : 0;
+      halo = `<path d="${d}" ${paint} stroke-width="${r2(edge + 2 * cw)}" clip-path="url(#${outsideClip(shape, d, ctx, 'h')})"/>`;
+    }
+  }
+  return `<g data-id="${shape.id}"${opacity}${extraAttrs}>${halo}<path d="${d}" ${fill} ${stroke}/></g>`;
 }
 
 /** Medidor de un texto con su fuente real; `st` (un tramo) puede cambiar negrita y cursiva. */
