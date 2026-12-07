@@ -9,6 +9,7 @@
 
 import { allTopShapes, findTopShape, mergeFields, replaceShapes } from './doc.js';
 import { cloneNode, cloneShape, makeGroup, newId, reflectShape, rotateShape, scaleShape, measure, scaleSizes, shapeBBox, splitNodes, translateShape, unionBBox, walkShapes } from './vector.js';
+import { makeCompound } from './compound.js';
 
 /* ------------------------------------------------------------ portapapeles */
 
@@ -181,7 +182,7 @@ export function distribute(doc, ids, axis, est, { spacing = false } = {}) {
  * apilado (capa inferior primero, y dentro de cada capa su orden). Lo de
  * capas bloqueadas no se toca. Devuelve {doc, id}.
  */
-export function group(doc, ids, { clip = false } = {}) {
+export function group(doc, ids, { clip = false, compound = false } = {}) {
   const chosen = [];
   let l = null;
   for (const x of doc.layers) {
@@ -199,7 +200,7 @@ export function group(doc, ids, { clip = false } = {}) {
     children = [mask, ...chosen.slice(0, -1)];
     if (mask.type !== 'path' || !mask.closed) return { doc, id: null, error: 'La máscara (objeto superior) debe ser una forma cerrada' };
   }
-  const g = makeGroup(children, { clip });
+  const g = compound ? makeCompound(children) : makeGroup(children, { clip });
   const moved = new Set(chosen.map((s) => s.id));
   const top = l.items.findIndex((s) => s.id === chosen[chosen.length - 1].id);
   const items = [];

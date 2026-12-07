@@ -334,7 +334,11 @@ const SIZE_KEYS = ['strokeWidth', 'casingWidth', 'waveAmp', 'waveLen', 'ornament
  */
 export function scaleSizes(shape, k) {
   if (!(k > 0) || k === 1) return shape;
-  if (shape.type === 'group') return { ...shape, children: shape.children.map((c) => scaleSizes(c, k)) };
+  if (shape.type === 'group') {
+    const out = { ...shape, children: shape.children.map((c) => scaleSizes(c, k)) };
+    if (shape.compound && shape.haloWidth > 0) out.haloWidth = Math.round(shape.haloWidth * k * 1000) / 1000;
+    return out;
+  }
   const r = (v) => Math.round(v * k * 1000) / 1000;
   const st = shape.style;
   let style = st;

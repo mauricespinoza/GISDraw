@@ -299,6 +299,8 @@ class App {
       editor: this.editor,
     });
     this.editor.labelAt = (sp) => this.renderer.labelAt(sp);
+    // el halo de las formas compuestas necesita JSTS: al llegar se redibuja
+    window.addEventListener('gisdraw:jsts', () => this.redrawAll());
     this.raster.onNeedRedraw = () => this.renderer.request();
     this.raster.onStatus = (_, msg) => this.message(msg, msg ? 0 : 1);
     this.raster.onStaleChange = () => this.updateRedraw();
@@ -1749,6 +1751,8 @@ class App {
       item('Transformar: mover, rotar, escalar, reflejar…', () => this.transformDialog(), this.editor.selection.size > 0, 'Selecciona uno o más objetos', 'Ctrl+Mayús+M'),
       item('Transformar en el lugar: escalar tamaño y grosor sin mover…', () => this.transformDialog({ inPlace: true }), this.editor.selection.size > 0, 'Selecciona uno o más objetos', 'Ctrl+Alt+Mayús+M'),
       item('Unfreeze nodes (descongelar todos)', () => this.editor.unfreezeSelection(), this.editor.selection.size > 0, 'Selecciona los objetos con nodos congelados'),
+      item('Agrupar forma compuesta (un objeto, un halo)', () => this.compoundSelected(), this.editor.selection.size >= 2, 'Selecciona dos o más objetos'),
+      item('Liberar forma compuesta', () => this.releaseCompound(), this.editor.selectedShapes().some((s) => s.type === 'group' && s.compound), 'Selecciona una forma compuesta'),
       item('Desagrupar todo (todos los niveles)', () => this.ungroupEverything(), this.history.doc.layers.some((l) => l.kind === 'vector' && l.items.some((x) => x.type === 'group')), 'No hay grupos en el documento'),
       item('Borrar vacíos (sin relleno ni trazo)', () => this.deleteEmptyShapes(), true, ''),
       item('Unfreeze all nodes (todo el documento)', () => this.editor.unfreezeAll(), frozenPoints(this.history.doc).length > 0, 'No hay nodos congelados en el documento'),
@@ -1818,6 +1822,36 @@ class App {
   }
 
   /** Geometría → Desagrupar todo: deshace todos los grupos, anidados incluidos, de todas las capas. */
+  /** Geometría → Agrupar forma compuesta: un solo objeto con un halo por fuera del contorno del conjunto. */
+  async compoundSelected() {
+    const ids = this.editor.selection;
+    const r = group(this.history.doc, ids, { compound: true });
+    if (!r.id) return this.message(r.error || 'Selecciona dos o más objetos (en capas sin bloquear) para agruparlos como forma compuesta', 6000);
+    const { ensureJsts } = await import('./compound.js');
+    this.history.commit(r.doc);
+    this.editor.setSelection([r.id]);
+    this.editor.snapDirty = true;
+    this.message('Forma compuesta creada: se mueve y selecciona como un objeto, y su halo envuelve el contorno del conjunto (ajústalo en Estilo)');
+    ensureJsts(); // al llegar JSTS se avisa con «gisdraw:jsts» y se redibuja
+  }
+
+  /** Geometría → Liberar forma compuesta: vuelven las formas originales, cada una por su lado. */
+  releaseCompound() {
+    const ids = new Set(this.editor.selectedShapes().filter((s) => s.type === 'group' && s.compound).map((s) => s.id));
+    if (!ids.size) return this.message('Selecciona una forma compuesta');
+    const r = ungroup(this.history.doc, ids);
+    this.history.commit(r.doc);
+    this.editor.setSelection(r.ids);
+    this.editor.snapDirty = true;
+    this.message(`Forma compuesta liberada: ${r.ids.size} objeto(s)`);
+  }
+
+  /** Redibuja todo (por ejemplo, cuando llega una biblioteca que faltaba). */
+  redrawAll() {
+    this.renderer.vectorCache.clear();
+    this.renderer.request({ settled: true });
+  }
+
   ungroupEverything() {
     const r = ungroupAll(this.history.doc);
     if (!r.count) return this.message('No hay grupos en el documento');
@@ -2249,6 +2283,21 @@ class App {
       return { ...s, style: { ...s.style, ...patchFor(s.style) } };
     };
     const next = mapShapes(base, sel.map((s) => s.id), apply);
+    if (final) {
+      if (this.history.anchor) {
+        this.history.preview(next);
+        this.history.end();
+      } else this.history.commit(next);
+    } else this.history.preview(next);
+  }
+
+  /** Cambia el halo (o lo que sea del grupo) de las formas compuestas seleccionadas; `final` = deja paso en el historial. */
+  editCompound(patch, final) {
+    const ids = this.editor.selectedShapes().filter((s) => s.type === 'group' && s.compound).map((s) => s.id);
+    if (!ids.length) return;
+    if (!final && !this.history.anchor) this.history.begin();
+    const base = this.history.anchor || this.history.doc;
+    const next = mapShapes(base, ids, (g) => ({ ...g, ...patch }));
     if (final) {
       if (this.history.anchor) {
         this.history.preview(next);

@@ -24,6 +24,7 @@
 import { ornamentsSvg } from './ornaments.js';
 import { patternDef } from './patterns.js';
 import { flattenNodes, imageCorners, imageCrop } from './vector.js';
+import { compoundHaloSvg } from './compound.js';
 import { anchorOf, hardSpaces, layoutText, measureText } from './textLayout.js';
 
 export const DASHES = {
@@ -294,7 +295,9 @@ export function imageToSvg(shape, ctx, extraAttrs = '') {
 
 function groupToSvg(g, ctx, extraAttrs) {
   if (!g.clip) {
-    return `<g data-id="${g.id}"${extraAttrs}>${g.children.map((c) => shapeToSvg(c, ctx)).join('')}</g>`;
+    // forma compuesta: un solo halo por fuera del contorno del conjunto, debajo de todo
+    const halo = g.compound ? compoundHaloSvg(g, ctx, esc) : '';
+    return `<g data-id="${g.id}"${extraAttrs}>${halo}${g.children.map((c) => shapeToSvg(c, ctx)).join('')}</g>`;
   }
   const [mask, ...rest] = g.children;
   if (!mask) return '';
