@@ -627,6 +627,8 @@ export class Panels {
     );
 
     const out = [head];
+    const comp = shapes.filter((x) => x.type === 'group' && x.compound);
+    if (comp.length) out.push(this.compoundSection(comp));
     const texts = [];
     walkShapes(shapes, (x) => {
       if (x.type === 'text') texts.push(x);
@@ -657,6 +659,23 @@ export class Panels {
       );
     }
     return out;
+  }
+
+  /** Forma compuesta: el halo único que envuelve el contorno del conjunto. */
+  compoundSection(groups) {
+    const app = this.app;
+    const g = groups[0];
+    const edit = (patch, final = true) => app.editCompound(patch, final);
+    const live = (k) => (v) => edit({ [k]: v }, false);
+    const fin = (k) => (v) => edit({ [k]: v }, true);
+    return sec(
+      'Forma compuesta',
+      row('Halo del conjunto', check('Activado', !!g.halo, fin('halo')), color(g.haloColor || '#ffffff', live('haloColor'), fin('haloColor'))),
+      g.halo ? row('Ancho halo (mm)', num(g.haloWidth ?? 0.5, fin('haloWidth'), { step: 0.05, min: 0, slide: [0, 3], oninput: live('haloWidth') })) : null,
+      g.halo ? row('Opacidad halo', ...slider({ min: 0, max: 100, value: Math.round((g.haloOpacity ?? 1) * 100), fmt: (v) => `${v}%`, oninput: (v) => live('haloOpacity')(v / 100), onchange: (v) => fin('haloOpacity')(v / 100) })) : null,
+      h('p', { class: 'hint' }, 'El halo envuelve el contorno exterior del conjunto (la unión de sus formas, con sus trazos), no cada forma por separado. Lo de abajo («Trazo», «Relleno») cambia las formas de adentro.'),
+      h('div', { class: 'grid-btns two' }, btn('Liberar formas', () => app.releaseCompound()), btn('Entrar al grupo', () => app.editor.enterGroup?.(g))),
+    );
   }
 
   styleHead(shapes) {

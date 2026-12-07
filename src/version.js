@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v93';
+export const APP_VERSION = 'v94';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v94', 'Geometría → Agrupar forma compuesta: dos o más objetos quedan como uno solo (se seleccionan y mueven juntos) con un único halo que envuelve el contorno exterior del conjunto, no cada forma por separado; color, ancho y opacidad del halo en Estilo, y «Liberar forma compuesta» devuelve las formas originales'],
   ['v93', 'Seleccionar mismo: nuevo criterio «Misma longitud» que selecciona las líneas de igual largo que la selección (o los polígonos de igual perímetro), con ±1 % de tolerancia en el menú Seleccionar y tolerancia ajustable en el panel Organizar'],
   ['v92', 'Mapas de Illustrator: los objetos con opacidad 0 % (y los grupos semitransparentes) se importan con su opacidad real; ya no aparecen como rectángulos negros que tapan el mapa'],
   ['v91', 'Mapas de Illustrator (.ai / PDF / SVG) se importan bien: el relieve sombreado hecho como máscara de opacidad ya no tapa el mapa con un rectángulo negro, las imágenes quedan recortadas y en su lugar del apilado (con su modo multiplicar), los JPEG en CMYK o tinta plana salen con su color, las capas con candado llegan bloqueadas y en SVG las imágenes incrustadas se importan (las vinculadas avisan su nombre)'],
