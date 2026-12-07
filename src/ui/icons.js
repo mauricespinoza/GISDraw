@@ -66,6 +66,8 @@ export const LAYER_ICONS = {
   basemap: s('<path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>'),
   hillshade: s('<path d="M2.5 20 9 8.5l4 6.5 2.8-4L21.5 20z"/><path d="M7.4 11.3 9 12.4l1.6-1.1"/>'),
   image: s('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m3.5 17 5-4.5 3.5 3 3-2.5 5.5 4.5"/>'),
+  folder: s('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  right: s('<path d="m9 6 6 6-6 6"/>'),
 };
 
 /** Iconos de alinear y distribuir (barra flotante). Cajas de 24×24 con la línea de referencia y dos o tres objetos. */

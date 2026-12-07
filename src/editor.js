@@ -214,6 +214,9 @@ export class Editor {
     if (this.enteredGroup && !free.some((id) => this.enteredGroup.ids.has(id))) this.exitGroup();
     this.imageSel = null;
     this.activeNode = null;
+    // seleccionar un objeto activa su capa: lo que se dibuje después cae ahí
+    const last = free.length ? layerOfShape(this.doc, free[free.length - 1]) : null;
+    if (last && last.kind === 'vector' && last.id !== this.doc.activeLayerId) this.history.silent({ ...this.doc, activeLayerId: last.id }, { activeLayer: true });
     this.changed();
   }
 
