@@ -1301,7 +1301,7 @@ class Converter {
       this.pixels.set(xo, px);
     }
     const px = this.pixels.get(xo);
-    if (!px) return;
+    if (!px || gs.fa <= 0.001) return;
     const alpha = gs.fa * (gs.smask?.alpha ?? 1);
     // dentro de una máscara, o bajo una máscara de opacidad hecha con raster: parte de una composición
     if (this.capture || gs.smask?.raster) {
@@ -1461,6 +1461,9 @@ class Converter {
     };
     const scaleOf = () => Math.sqrt(Math.abs(gs.ctm[0] * gs.ctm[3] - gs.ctm[1] * gs.ctm[2])) || 1;
     const paint = (fill, stroke, evenOdd) => {
+      // con opacidad 0 % no se ve: no se importa
+      if (fill && gs.fa <= 0.001) fill = false;
+      if (stroke && gs.sa <= 0.001) stroke = false;
       // el PDF rellena los subtrayectos abiertos como si estuvieran cerrados
       let d = '';
       for (const sp of path) d += fill && !stroke && !sp.closed && sp.n > 2 ? `${sp.d}Z` : sp.d;
@@ -1555,7 +1558,7 @@ class Converter {
         adv += tx;
         tm = mul([1, 0, 0, 1, tx, 0], tm);
       }
-      if (visible && this.texts.length < 20000) this.texts.push({ M, end: apply(mul(tm, full()), 0, gs.ts), text, fs: gs.fs, font: gs.font, fill: gs.fill, fa: gs.fa, tc: gs.tc, tw: gs.tw, clips: gs.clips.slice(), layer: this.curLayer(), adv });
+      if (visible && gs.fa > 0.001 && this.texts.length < 20000) this.texts.push({ M, end: apply(mul(tm, full()), 0, gs.ts), text, fs: gs.fs, font: gs.font, fill: gs.fill, fa: gs.fa, tc: gs.tc, tw: gs.tw, clips: gs.clips.slice(), layer: this.curLayer(), adv });
     };
 
     for (;;) {
@@ -1588,8 +1591,9 @@ class Converter {
           case 'gs': {
             const eg = pdf.res(pdf.res(resources?.ExtGState)?.[nameOf(a[a.length - 1])]);
             if (eg) {
-              if (eg.CA != null) gs.sa = Number(pdf.res(eg.CA));
-              if (eg.ca != null) gs.fa = Number(pdf.res(eg.ca));
+              // dentro de un grupo de transparencia, la opacidad del grupo multiplica la de cada objeto
+              if (eg.CA != null) gs.sa = Number(pdf.res(eg.CA)) * (gs.ga ?? 1);
+              if (eg.ca != null) gs.fa = Number(pdf.res(eg.ca)) * (gs.ga ?? 1);
               if (eg.LW != null) gs.lw = Number(pdf.res(eg.LW));
               if (eg.LC != null) gs.cap = Number(pdf.res(eg.LC));
               if (eg.LJ != null) gs.join = Number(pdf.res(eg.LJ));
@@ -1737,6 +1741,17 @@ class Converter {
               const m = pdf.res(xo.dict.Matrix);
               if (Array.isArray(m)) gs.ctm = mul(m.map((v) => Number(pdf.res(v))), gs.ctm);
               const oc = this.ocName(xo.dict.OC);
+              // grupo de transparencia (lo que Illustrator escribe para un objeto con opacidad): la opacidad
+              // vigente es la del grupo entero, aunque adentro se vuelva a fijar en 100 %
+              if (pdf.res(xo.dict.Group)) {
+                gs.ga = gs.fa;
+                gs.sa = gs.fa;
+              }
+              if (gs.fa <= 0.001 && pdf.res(xo.dict.Group)) {
+                // grupo invisible (opacidad 0 %): no se pinta nada de él
+                gs = saved;
+                break;
+              }
               if (oc != null) this.mc.push({ layer: oc });
               this.exec(pdf.decode(xo), pdf.res(xo.dict.Resources) || resources, gs, depth + 1);
               if (oc != null) this.mc.pop();

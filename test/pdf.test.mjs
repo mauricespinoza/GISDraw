@@ -219,6 +219,25 @@ Q
   ok(r.linked.join() === 'hillshade_maule.tif' && r.warnings.some((w) => w.includes('hillshade_maule.tif')), `aviso de imagen vinculada: ${r.warnings.join(' / ')}`);
 }
 
+
+/* ------ grupo de transparencia con opacidad 0 % (Illustrator): adentro fija 100 %, pero no se ve */
+{
+  const content = `0 0 1 rg 10 10 50 50 re f
+q /GSz gs /Fm0 Do Q
+q /GSm gs /Fm0 Do Q`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /ExtGState << /GSz << /ca 0 /CA 0 >> /GSm << /ca 0.5 /CA 0.5 >> >> /XObject << /Fm0 5 0 R >> >> >>',
+    flate(content),
+    { dict: '/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency >> /Resources << /ExtGState << /GS0 << /ca 1 /CA 1 >> >> >>', data: Buffer.from('0 0 0 rg /GS0 gs 0 0 200 200 re f*') },
+  ];
+  const r = pdfToSvg(buildPdf(objs), { name: 'x' });
+  const blacks = [...r.svg.matchAll(/<path[^>]*fill="#000000"[^>]*>/g)].map((m) => m[0]);
+  ok(blacks.length === 1, `el grupo al 0 % no se importa (negros: ${blacks.length})`);
+  ok(blacks[0] && blacks[0].includes('fill-opacity="0.5"'), `el grupo al 50 % conserva su opacidad aunque adentro diga 100 %: ${blacks[0]}`);
+}
+
 /* ------------------------------------------------- imágenes incrustadas */
 {
   const raw = (bytes) => ({ dict: '/Filter /FlateDecode', data: deflateSync(Buffer.from(bytes)) });
