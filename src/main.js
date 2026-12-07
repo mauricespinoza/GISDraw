@@ -1810,6 +1810,7 @@ class App {
       h('div', { class: 'mh' }, 'Igual que la selección: texto'),
       ...['fontFamily', 'fontSize', 'font', 'textColor', 'textContent'].map(same),
       h('div', { class: 'mh' }, 'Otros'),
+      item('Misma longitud (±1 %, línea o perímetro)', () => apply(selectSame(doc, ed.selection, 'length', { scope }), 'misma longitud'), hasSel, 'Selecciona primero una línea o polígono de referencia'),
       same('name'),
       item('Todo en la misma capa que la selección', () => apply(selectSame(doc, ed.selection, 'layer'), 'misma capa'), hasSel, 'Selecciona primero un objeto de referencia'),
       item('Por atributo / valor de atributo…', () => this.showPanel('arrange'), true),

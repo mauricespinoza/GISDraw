@@ -122,6 +122,19 @@ const near = (a, b, tol, msg) => ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≠ ${
   ok(same.size === 2 && same.has(c.id), 'seleccionar mismo relleno');
 
   {
+    // misma longitud: líneas con líneas (±1 %), polígonos por perímetro
+    const l1 = makePath([makeNode(0, 0), makeNode(100, 0)]);
+    const l2 = makePath([makeNode(0, 50), makeNode(60, 50), makeNode(60, 90.5)]); // 100.5
+    const l3 = makePath([makeNode(0, 80), makeNode(103, 80)]);
+    const sq = makeRectPath(200, 0, 225, 25); // perímetro 100
+    const dl = addShapes(doc, L, [l1, l2, l3, sq]);
+    const len = selectSame(dl, new Set([l1.id]), 'length');
+    ok(len.size === 2 && len.has(l2.id) && !len.has(l3.id) && !len.has(sq.id), 'misma longitud ±1 %');
+    ok(selectSame(dl, new Set([l1.id]), 'length', { tolerance: 0.05 }).has(l3.id), 'misma longitud con tolerancia mayor');
+    ok(selectSame(dl, new Set([a.id]), 'length').has(c.id) && selectSame(dl, new Set([a.id]), 'length').has(sq.id) === false, 'mismo perímetro entre polígonos');
+  }
+
+  {
     const t1 = makeText(0, 0, 'A', null, 10);
     const t2 = { ...makeText(5, 5, 'B', null, 10), fontFamily: 'Georgia, serif' };
     const t3 = { ...makeText(9, 9, 'A', null, 14), fontFamily: 'helvetica,arial,sans-serif' };
