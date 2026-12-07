@@ -22,6 +22,7 @@
 
 import { importSvg, PT_MM } from './svgImport.js';
 import { canvasFromMm, canvasRect } from '../mode.js';
+import { decodeJpeg, jpegInfo } from './jpeg.js';
 
 /* ============================================================== inflate */
 
@@ -1268,6 +1269,10 @@ class Converter {
     this.depth = 0;
     this.images = [];
     this.pixels = new Map(); // XObject de imagen → píxeles (una imagen colocada varias veces se lee una vez)
+    this.clipInfo = new Map(); // id de recorte → { d, rule, box } (para recortar imágenes)
+    this.capture = null; // { items }: se está leyendo el contenido de una máscara (no se pinta)
+    this.composites = new Map(); // máscara de opacidad rasterizable → su composición
+    this.masks = new Map(); // /SMask → { clave de CTM → máscara } (no se lee dos veces)
   }
 
   /**
@@ -1280,8 +1285,12 @@ class Converter {
     const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => apply(M, u, v));
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
-    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    let box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     if (box[2] - box[0] < 0.5 || box[3] - box[1] < 0.5) return;
+    const clips = this.clipList(gs.clips);
+    // un recorte que deja fuera toda la imagen: no se ve
+    box = clipBox(box, clips);
+    if (!box) return;
     if (!this.pixels.has(xo)) {
       let px = null;
       try {
@@ -1293,10 +1302,49 @@ class Converter {
     }
     const px = this.pixels.get(xo);
     if (!px) return;
+    const alpha = gs.fa * (gs.smask?.alpha ?? 1);
+    // dentro de una máscara, o bajo una máscara de opacidad hecha con raster: parte de una composición
+    if (this.capture || gs.smask?.raster) {
+      const item = { kind: 'image', px, M, alpha, clips, box };
+      if (this.capture) this.capture.items.push(item);
+      else this.composite(gs).items.push(item);
+      return;
+    }
     const layer = this.ocName(xo.dict.OC) ?? this.curLayer();
-    // de píxel de la imagen (fila 0 arriba) al recuadro de la imagen en la página
+    // de píxel de la imagen (fila 0 arriba) al recuadro (ya recortado) de la imagen en la página
     const T = mul(mul([1 / px.w, 0, 0, -1 / px.h, 0, 1], M), [1, 0, 0, 1, -box[0], -box[1]]);
-    this.images.push({ layer, px, box, T, area: Math.abs(M[0] * M[3] - M[1] * M[2]), opacity: gs.fa < 1 ? gs.fa : 1 });
+    this.images.push({ layer, px, box, T, area: Math.abs(M[0] * M[3] - M[1] * M[2]), opacity: alpha < 1 ? alpha : 1, clips, blend: gs.bm || 'normal', slot: this.slot(layer) });
+  }
+
+  /** Recortes vigentes (ids) → [{ d, rule, box }] en coordenadas de la página. */
+  clipList(ids) {
+    return ids.map((id) => this.clipInfo.get(id)).filter(Boolean);
+  }
+
+  /** Lugar en el apilado: cuántos objetos vectoriales de la capa hay ya debajo. */
+  slot(layer) {
+    if (!this.buckets.has(layer)) {
+      this.buckets.set(layer, []);
+      this.order.push(layer);
+    }
+    return { layer, index: this.buckets.get(layer).length };
+  }
+
+  /**
+   * Composición de lo que se pinta bajo una máscara de opacidad que no se puede
+   * expresar en SVG (hecha con una imagen: el relieve sombreado sobre un
+   * rectángulo negro, por ejemplo). GISDrawer la vuelve UNA capa de imagen:
+   * el contenido y la máscara se rasterizan juntos al abrir el archivo.
+   */
+  composite(gs) {
+    let c = this.composites.get(gs.smask);
+    if (!c) {
+      const layer = this.curLayer();
+      c = { items: [], mask: gs.smask.raster };
+      this.composites.set(gs.smask, c);
+      this.images.push({ layer, composite: c, opacity: 1, blend: gs.bm || 'normal', slot: this.slot(layer) });
+    }
+    return c;
   }
 
   uid(p) {
@@ -1311,7 +1359,7 @@ class Converter {
     const black = { css: '#000000' };
     return {
       ctm: ID, fill: black, stroke: black, fcs: { n: 1, rgb: ([g]) => [g, g, g] }, scs: { n: 1, rgb: ([g]) => [g, g, g] },
-      lw: 1, cap: 0, join: 0, miter: 10, dash: [[], 0], fa: 1, sa: 1, clips: [], smask: null,
+      lw: 1, cap: 0, join: 0, miter: 10, dash: [[], 0], fa: 1, sa: 1, clips: [], smask: null, bm: 'normal',
       font: null, fs: 12, tc: 0, tw: 0, th: 1, tl: 0, ts: 0, tr: 0,
     };
   }
@@ -1322,13 +1370,13 @@ class Converter {
     return '';
   }
 
-  emit(svg, clips) {
+  emit(svg, clips, bm = 'normal') {
     const layer = this.curLayer();
     if (!this.buckets.has(layer)) {
       this.buckets.set(layer, []);
       this.order.push(layer);
     }
-    this.buckets.get(layer).push({ svg, clips: clips.slice() });
+    this.buckets.get(layer).push({ svg, clips: clips.slice(), bm });
   }
 
   run(content, resources) {
@@ -1416,24 +1464,48 @@ class Converter {
       // el PDF rellena los subtrayectos abiertos como si estuvieran cerrados
       let d = '';
       for (const sp of path) d += fill && !stroke && !sp.closed && sp.n > 2 ? `${sp.d}Z` : sp.d;
+      if (d && (fill || stroke) && (this.capture || gs.smask?.raster)) {
+        // contenido de una máscara, o pintado bajo una máscara hecha con raster: a la composición
+        const box = [Infinity, Infinity, -Infinity, -Infinity];
+        for (const sp of path) {
+          box[0] = Math.min(box[0], sp.x0);
+          box[1] = Math.min(box[1], sp.y0);
+          box[2] = Math.max(box[2], sp.x1);
+          box[3] = Math.max(box[3], sp.y1);
+        }
+        const clips = this.clipList(gs.clips);
+        const items = this.capture ? this.capture.items : this.composite(gs).items;
+        const solid = (c) => (c?.pattern ? '#808080' : c?.css || '#000000');
+        if (fill) items.push({ kind: 'fill', d, rule: evenOdd ? 'evenodd' : 'nonzero', css: solid(gs.fill), alpha: gs.fa, clips, box });
+        if (stroke) {
+          const k = scaleOf();
+          const wd = Math.max(gs.lw * k, 0.1);
+          const dash = (gs.dash[0] || []).map((v) => v * k);
+          items.push({ kind: 'stroke', d, css: solid(gs.stroke), alpha: gs.sa, width: wd, cap: gs.cap, join: gs.join, miter: gs.miter, dash: dash.some((v) => v > 0) ? dash : [], clips, box: [box[0] - wd, box[1] - wd, box[2] + wd, box[3] + wd] });
+        }
+        endPath();
+        return;
+      }
       if (d && (fill || stroke)) {
         let at = `<path d="${d}"`;
         if (fill) {
           at += ` fill="${this.paintRef(gs.fill, gs, resources)}"`;
-          if (gs.fa < 1) at += ` fill-opacity="${f3(gs.fa)}"`;
+          const fa = gs.fa * (gs.smask?.alpha ?? 1);
+          if (fa < 1) at += ` fill-opacity="${f3(fa)}"`;
           if (evenOdd) at += ' fill-rule="evenodd"';
         } else at += ' fill="none"';
         if (stroke) {
           const k = scaleOf();
           at += ` stroke="${this.paintRef(gs.stroke, gs, resources)}" stroke-width="${f3(Math.max(gs.lw * k, 0.1))}"`;
-          if (gs.sa < 1) at += ` stroke-opacity="${f3(gs.sa)}"`;
+          const sa = gs.sa * (gs.smask?.alpha ?? 1);
+          if (sa < 1) at += ` stroke-opacity="${f3(sa)}"`;
           if (gs.cap) at += ` stroke-linecap="${gs.cap === 1 ? 'round' : 'square'}"`;
           if (gs.join) at += ` stroke-linejoin="${gs.join === 1 ? 'round' : 'bevel'}"`;
           else if (gs.miter !== 10 && gs.miter !== 4) at += ` stroke-miterlimit="${f3(gs.miter)}"`;
           const dash = gs.dash[0] || [];
           if (dash.length && dash.some((v) => v > 0)) at += ` stroke-dasharray="${dash.map((v) => f3(v * k)).join(' ')}"`;
         } else at += ' stroke="none"';
-        this.emit(`${at}/>`, gs.clips);
+        this.emit(`${at}/>`, gs.clips, gs.bm);
       }
       endPath();
     };
@@ -1459,6 +1531,7 @@ class Converter {
           this.defs.push(`<clipPath id="${id}"><path d="${d}"${pendingClip === 'evenodd' ? ' clip-rule="evenodd"' : ''}/></clipPath>`);
           gs.clips = [...gs.clips, id];
           this.clipD.set(id, d);
+          this.clipInfo.set(id, { d, rule: pendingClip === 'evenodd' ? 'evenodd' : 'nonzero', box: [x0, y0, x1, y1] });
         }
       }
       pendingClip = null;
@@ -1468,7 +1541,7 @@ class Converter {
     if (!this.clipD) this.clipD = new Map();
 
     const showText = (str) => {
-      if (!gs.font) return;
+      if (!gs.font || this.capture) return;
       const glyphs = gs.font.glyphs(str);
       if (!glyphs.length) return;
       const visible = gs.tr !== 3 && gs.tr !== 7;
@@ -1525,12 +1598,12 @@ class Converter {
               if (Array.isArray(D)) gs.dash = [(pdf.res(D[0]) || []).map(Number), Number(D[1]) || 0];
               const sm = pdf.res(eg.SMask);
               if (sm && nameOf(sm) === 'None') gs.smask = null;
-              else if (sm && typeof sm === 'object') {
+              else if (sm && typeof sm === 'object' && !this.capture) {
                 gs.smask = this.softMask(sm, gs.ctm, resources);
                 if (!gs.smask) this.warn('algunas máscaras de opacidad no se importan');
               }
               const bm = nameOf(pdf.res(Array.isArray(eg.BM) ? eg.BM[0] : eg.BM));
-              if (bm && bm !== 'Normal' && bm !== 'Compatible') this.warn(`modo de fusión «${bm}» aplicado como normal`);
+              if (bm) gs.bm = BLEND_CSS[bm] || 'normal';
               if (Array.isArray(pdf.res(eg.Font))) {
                 const [fr, sz] = pdf.res(eg.Font);
                 gs.font = this.font(fr);
@@ -1643,7 +1716,15 @@ class Converter {
             const clips = gs.clips.slice();
             const id = clips.pop();
             const d = id ? this.clipD.get(id) : `M0 0H${f3(this.W)}V${f3(this.H)}H0Z`;
-            if (d) this.emit(`<path d="${d}" fill="${grad || '#808080'}" stroke="none"${gs.fa < 1 ? ` fill-opacity="${f3(gs.fa)}"` : ''}/>`, clips);
+            if (this.capture) {
+              // un degradado dentro de una máscara (raro): su color medio
+              const s2 = this.shading(sh, gs.ctm, resources);
+              const info = id ? this.clipInfo.get(id) : null;
+              const box = info ? info.box : [0, 0, this.W, this.H];
+              if (s2 && d) this.capture.items.push({ kind: 'fill', d, rule: info?.rule || 'nonzero', css: hex(s2.rgb(0.5)), alpha: gs.fa, clips: this.clipList(clips), box });
+              break;
+            }
+            if (d) this.emit(`<path d="${d}" fill="${grad || '#808080'}" stroke="none"${gs.fa < 1 ? ` fill-opacity="${f3(gs.fa)}"` : ''}/>`, clips, gs.bm);
             break;
           }
           // ---- objetos externos
@@ -1881,17 +1962,90 @@ class Converter {
    * estado gráfico. Devuelve { shade } o { alpha }, o null si no se entiende.
    */
   softMask(sm, ctm, resources) {
+    let byCtm = this.masks.get(sm);
+    if (!byCtm) this.masks.set(sm, (byCtm = new Map()));
+    const key = ctm.join();
+    if (!byCtm.has(key)) byCtm.set(key, this.readSoftMask(sm, ctm, resources));
+    return byCtm.get(key);
+  }
+
+  readSoftMask(sm, ctm, resources) {
     const pdf = this.pdf;
     const kind = nameOf(pdf.res(sm.S));
     const G = pdf.res(sm.G);
-    if (kind !== 'Luminosity' || !(G instanceof Stream)) return null;
+    if ((kind !== 'Luminosity' && kind !== 'Alpha') || !(G instanceof Stream)) return null;
     const fm = pdf.res(G.dict.Matrix);
     const base = mul(Array.isArray(fm) ? fm.map((v) => Number(pdf.res(v))) : ID, ctm);
-    const found = this.findPaint(pdf.decode(G), pdf.res(G.dict.Resources) || resources, base, base, 0);
-    if (!found) return null;
-    if (found.gray != null) return { alpha: clamp(found.gray) };
-    const shade = this.shading(found.sh, found.matrix, found.res);
-    return shade ? { shade } : null;
+    const res = pdf.res(G.dict.Resources) || resources;
+    // con una imagen dentro (relieve sombreado, foto…), o lo que no sea un gris o un degradado: se rasteriza
+    if (kind === 'Luminosity' && !this.hasImage(G, res, 0)) {
+      const found = this.findPaint(pdf.decode(G), res, base, base, 0);
+      if (found?.gray != null && !this.paintsTwice(G, res)) return { alpha: clamp(found.gray) };
+      if (found?.sh) {
+        const shade = this.shading(found.sh, found.matrix, found.res);
+        if (shade) return { shade };
+      }
+    }
+    return this.rasterMask(sm, G, base, res, kind === 'Alpha');
+  }
+
+  /** ¿El flujo (o sus formas anidadas) coloca alguna imagen? */
+  hasImage(st, res, depth) {
+    const pdf = this.pdf;
+    const xos = pdf.res(res?.XObject);
+    if (!xos || depth > 6) return false;
+    const text = latin1(pdf.decode(st));
+    for (const m of text.matchAll(/\/([^\s/<>[\]()]+)\s+Do\b/g)) {
+      const xo = pdf.res(xos[m[1]]);
+      if (!(xo instanceof Stream)) continue;
+      const t = nameOf(xo.dict.Subtype);
+      if (t === 'Image') return true;
+      if (t === 'Form' && this.hasImage(xo, pdf.res(xo.dict.Resources) || res, depth + 1)) return true;
+    }
+    return false;
+  }
+
+  /** ¿La máscara pinta más de un relleno? (entonces un gris plano no basta para describirla) */
+  paintsTwice(st, res) {
+    const text = latin1(this.pdf.decode(st));
+    return (text.match(/(?:^|\s)(?:f\*?|F|B\*?|b\*?|S|s|sh)(?=\s|$)/g) || []).length > 1 || /\sDo\b/.test(text);
+  }
+
+  /**
+   * Máscara de opacidad que se rasteriza: se lee su contenido (rellenos,
+   * trazos, imágenes) sin pintarlo. Al abrir el archivo se dibuja, su
+   * luminosidad (o su alfa) se vuelve la opacidad de lo que enmascara.
+   */
+  rasterMask(sm, G, base, res, alphaMode) {
+    const pdf = this.pdf;
+    const saved = { capture: this.capture, mc: this.mc, texts: this.texts };
+    this.capture = { items: [] };
+    this.mc = [];
+    this.texts = [];
+    const st = this.initialState();
+    st.ctm = base;
+    try {
+      this.exec(pdf.decode(G), res, st, 1);
+    } catch {
+      /* lo que se haya leído */
+    }
+    const items = this.capture.items;
+    Object.assign(this, saved);
+    // color del fondo de la máscara (/BC, en el espacio del grupo); negro por omisión = tapa todo
+    let bc = 0;
+    const BC = pdf.res(sm.BC);
+    if (!alphaMode && Array.isArray(BC)) {
+      const cs = makeColorSpace(pdf, pdf.res(pdf.res(G.dict.Group)?.CS) || new Name(BC.length === 4 ? 'DeviceCMYK' : BC.length === 3 ? 'DeviceRGB' : 'DeviceGray'), res);
+      const [r, g, b] = cs.rgb(BC.map((v) => Number(pdf.res(v))));
+      bc = clamp(0.3 * r + 0.59 * g + 0.11 * b);
+    }
+    if (!items.length) return { alpha: alphaMode ? 0 : bc };
+    let box = null;
+    for (const it of items) {
+      const b = clipBox(it.box, it.clips);
+      if (b) box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+    }
+    return { raster: { items, bc, alphaMode, box: bc > 0 ? null : box } };
   }
 
   /** Primer sombreado (o gris plano) que pinta un flujo de contenido: lo que define una máscara de luminosidad. */
@@ -2050,6 +2204,7 @@ class Converter {
   }
 
   svg(title) {
+    this.title = title;
     const nest = (items, depth) => {
       let out = '';
       for (let i = 0; i < items.length; ) {
@@ -2065,21 +2220,68 @@ class Converter {
       }
       return out;
     };
+    // cada capa se corta donde se intercala una imagen: así la imagen queda entre lo que tiene debajo y encima
+    const cuts = new Map(); // capa → [{ index, image }]
+    this.images.forEach((im, i) => {
+      const L = im.slot.layer;
+      if (!cuts.has(L)) cuts.set(L, []);
+      cuts.get(L).push({ index: im.slot.index, image: i });
+    });
     let body = '';
     const used = new Map();
+    const usedNames = new Set();
+    this.stack = []; // de abajo hacia arriba: { svgId, name, blend } o { image }
+    const segment = (name, items) => {
+      if (!items.length) return;
+      const inner = nest(items, 0);
+      const base = name || this.title;
+      // nombre repetido: el SVG necesita ids únicos
+      const n = (used.get(base) || 0) + 1;
+      used.set(base, n);
+      const id = `${base.replace(/[^\w-]+/g, '_').replace(/^(?=[\d-])/, '_')}${n > 1 ? `_${n}` : ''}`;
+      // los tramos de una misma capa, separados por imágenes: «Capa», «Capa (2)»…
+      let shown = base;
+      for (let k = 2; usedNames.has(shown); k++) shown = `${base} (${k})`;
+      usedNames.add(shown);
+      // modo de fusión de la capa: el de todos sus objetos, si es el mismo
+      const bms = new Set(items.map((x) => x.bm || 'normal'));
+      const blend = bms.size === 1 ? [...bms][0] : 'normal';
+      if (bms.size > 1) this.warn('algunos objetos con modo de fusión (multiplicar…) quedaron en modo normal');
+      body += `<g id="${esc(id)}" data-name="${esc(shown)}">${inner}</g>`;
+      this.stack.push({ svgId: id, name: shown, layer: name, blend });
+    };
     for (const name of this.order) {
-      const inner = nest(this.buckets.get(name), 0);
-      if (!name) body += inner;
-      else {
-        // nombre repetido: el SVG necesita ids únicos
-        const n = (used.get(name) || 0) + 1;
-        used.set(name, n);
-        const id = `${name.replace(/[^\w-]+/g, '_').replace(/^(?=[\d-])/, '_')}${n > 1 ? `_${n}` : ''}`;
-        body += `<g id="${esc(id)}" data-name="${esc(name)}">${inner}</g>`;
+      const items = this.buckets.get(name);
+      const cs = (cuts.get(name) || []).sort((a, b) => a.index - b.index || a.image - b.image);
+      let from = 0;
+      for (const c of cs) {
+        segment(name, items.slice(from, c.index));
+        from = Math.max(from, c.index);
+        this.stack.push({ image: c.image });
       }
+      segment(name, items.slice(from));
     }
     return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" id="${esc(title.replace(/\s+/g, '_'))}" data-name="${esc(title)}" width="${f3(this.W)}pt" height="${f3(this.H)}pt" viewBox="0 0 ${f3(this.W)} ${f3(this.H)}"><defs>${this.defs.join('')}</defs>${body}</svg>`;
   }
+}
+
+/** Modos de fusión del PDF → CSS (`mix-blend-mode`), los que usan las capas de GISDrawer. */
+const BLEND_CSS = {
+  Normal: 'normal', Compatible: 'normal', Multiply: 'multiply', Screen: 'screen', Overlay: 'overlay', Darken: 'darken', Lighten: 'lighten',
+  ColorDodge: 'color-dodge', ColorBurn: 'color-burn', HardLight: 'hard-light', SoftLight: 'soft-light', Difference: 'difference', Exclusion: 'exclusion',
+  Hue: 'hue', Saturation: 'saturation', Color: 'color', Luminosity: 'luminosity',
+};
+
+/** Recuadro [x0, y0, x1, y1] recortado por los recuadros de los recortes; null si no queda nada. */
+function clipBox(box, clips) {
+  let [x0, y0, x1, y1] = box;
+  for (const c of clips || []) {
+    x0 = Math.max(x0, c.box[0]);
+    y0 = Math.max(y0, c.box[1]);
+    x1 = Math.min(x1, c.box[2]);
+    y1 = Math.min(y1, c.box[3]);
+  }
+  return x1 - x0 > 0.01 && y1 - y0 > 0.01 ? [x0, y0, x1, y1] : null;
 }
 
 /** Inicio y fin (en x local del bloque de texto) de un renglón: del primer trozo al final del último. */
@@ -2122,13 +2324,42 @@ function sampler(data, w, ncomp, bpc) {
   };
 }
 
+/**
+ * ¿Un JPEG del PDF se puede entregar tal cual al navegador? Solo si el
+ * navegador lo va a entender igual que el PDF: RGB o gris sin /Decode propio.
+ * Con 4 componentes el navegador SIEMPRE supone el CMYK invertido de
+ * Photoshop, y no sabe de tintas planas, DeviceN ni paletas.
+ */
+function jpegAsIs(pdf, xo, resources) {
+  const info = jpegInfo(pdf.decodeImage(xo).data);
+  if (!info) return true;
+  const cs = makeColorSpace(pdf, xo.dict.ColorSpace, resources);
+  const dec = pdf.res(xo.dict.Decode);
+  const plainDecode = !Array.isArray(dec) || dec.every((v, i) => Number(pdf.res(v)) === i % 2);
+  if (!plainDecode) return false;
+  if (info.n === 3) return cs.kind === 'rgb';
+  if (info.n === 1) return cs.kind === 'gray';
+  return false;
+}
+
 /** Máscara suave (SMask) o explícita (Mask) → alfa por píxel (0..255) del tamaño de la imagen. */
 function maskAlpha(pdf, st, w, h, soft) {
   const d = st.dict;
   const mw = pdf.res(d.Width) | 0;
   const mh = pdf.res(d.Height) | 0;
   if (!mw || !mh) return null;
-  const { data, filter } = pdf.decodeImage(st);
+  let { data, filter } = pdf.decodeImage(st);
+  if (filter === 'DCTDecode') {
+    // máscara suave guardada como JPEG (Photoshop / Illustrator lo hacen con imágenes grandes)
+    try {
+      const j = decodeJpeg(data);
+      if (j.n !== 1 || j.w !== mw || j.h !== mh) return null;
+      data = j.data;
+      filter = null;
+    } catch {
+      return null;
+    }
+  }
   if (filter) return null;
   const bpc = soft ? pdf.res(d.BitsPerComponent) || 8 : 1;
   const max = bpc === 16 ? 255 : (1 << bpc) - 1;
@@ -2171,10 +2402,24 @@ export function imagePixels(pdf, xo, resources, fillCss = '#000000', warn = () =
     warn(`una imagen de ${w}×${h} px es demasiado grande para importarla`);
     return null;
   }
-  const { data, filter } = pdf.decodeImage(xo);
+  let { data, filter } = pdf.decodeImage(xo);
   const isMask = R('ImageMask') === true;
   const out = { w, h };
   let rgba = null;
+  if (filter === 'DCTDecode' && !isMask && !jpegAsIs(pdf, xo, resources)) {
+    // CMYK, tinta plana, DeviceN, paleta o /Decode propio: el navegador lo pintaría mal (CMYK casi negro);
+    // se decodifica aquí a muestras crudas y sigue el mismo camino que una imagen sin comprimir
+    try {
+      const j = decodeJpeg(data);
+      if (j.w === w && j.h === h) {
+        data = j.data;
+        filter = null;
+      }
+    } catch {
+      /* variante rara (aritmética, sin pérdida): queda para el navegador */
+    }
+    if (filter) warn('una imagen JPEG en CMYK o tinta plana podría verse con colores alterados');
+  }
   if (filter === 'DCTDecode') out.jpeg = data.slice(); // copia propia: `data` es un tramo del archivo entero
   else if (filter) {
     warn(`las imágenes ${filter === 'JPXDecode' ? 'JPEG 2000' : filter} no se importan`);
@@ -2345,6 +2590,29 @@ export function pdfToSvg(bytes, { name = 'PDF', page = 0 } = {}) {
     const n = conv.ocName(r);
     if (n) hidden.add(n);
   }
+  // capas con candado en Illustrator
+  const locked = new Set();
+  const lk = pdf.res(pdf.res(ocp?.D)?.Locked);
+  if (Array.isArray(lk)) for (const r of lk) {
+    const n = conv.ocName(r);
+    if (n) locked.add(n);
+  }
+  // composiciones con máscara rasterizada: su recuadro es el de lo pintado, dentro del de la máscara
+  conv.images = conv.images.filter((im) => {
+    if (!im.composite) return true;
+    let box = null;
+    for (const it of im.composite.items) {
+      const b = clipBox(it.box, it.clips);
+      if (b) box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+    }
+    const mb = im.composite.mask.box;
+    if (box && mb) box = clipBox(box, [{ box: mb }]);
+    if (!box) return false;
+    im.box = box;
+    im.T = [1, 0, 0, 1, -box[0], -box[1]];
+    im.area = (box[2] - box[0]) * (box[3] - box[1]);
+    return true;
+  });
   // una página casi vacía con el aviso «guardado sin contenido PDF» (solo se mira si hay poco que mirar)
   const items = [...conv.buckets.values()].flat();
   if (!conv.images.length && items.length <= 30) {
@@ -2355,7 +2623,9 @@ export function pdfToSvg(bytes, { name = 'PDF', page = 0 } = {}) {
   }
   const layers = conv.order.filter(Boolean);
   for (const im of conv.images) if (im.layer && !layers.includes(im.layer)) layers.push(im.layer);
-  return { svg: conv.svg(name), warnings: [...warnings], hiddenLayers: [...hidden], pages: pages.length, layers, images: conv.images, pagePt: [conv.W, conv.H] };
+  const svg = conv.svg(name);
+  if (conv.images.some((im) => im.composite)) warnings.add('las máscaras de opacidad hechas con imágenes (relieve sombreado…) se importan como capa de imagen');
+  return { svg, warnings: [...warnings], hiddenLayers: [...hidden], lockedLayers: [...locked], pages: pages.length, layers, images: conv.images, stack: conv.stack, pagePt: [conv.W, conv.H] };
 }
 
 /**
@@ -2380,7 +2650,7 @@ export function importPdf(bytes, opts = {}) {
   });
   // `toWorld` es una función: el resultado debe poder viajar entre hilos
   delete res.toWorld;
-  return { ...res, images, pageMm, canvas, warnings: [...new Set([...r.warnings, ...res.warnings])], hiddenLayers: r.hiddenLayers };
+  return { ...res, images, stack: r.stack, pageMm, canvas, warnings: [...new Set([...r.warnings, ...res.warnings])], hiddenLayers: r.hiddenLayers, lockedLayers: r.lockedLayers };
 }
 
 /** ¿Los bytes son un PDF (o un .ai moderno, que lo es)? */
