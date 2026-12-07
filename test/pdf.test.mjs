@@ -131,6 +131,94 @@ const ai = buildPdf(objs, { objStm: true });
   ok(line && Math.abs(line.style.strokeWidth - 2 * 25.4 / 72) < 0.01, `grosor de trazo: ${line?.style.strokeWidth}`);
 }
 
+
+/* --------------- mapa de Illustrator: relieve como máscara, raster recortado, JPEG CMYK, candados */
+const JPEG_CMYK_TINTA = Buffer.from('/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwACAQEBAQECAQEBAgICAgIEAwICAgIFBAQDBAYFBgYGBQYGBgcJCAYHCQcGBggLCAkKCgoKCgYICwwLCgwJCgoK/8AAFAgAEAAQBEMRAE0RAFkRAEsRAP/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAA4EQwBNAFkASwAAPwD8y6/GevF6/n/oooooooooooor/9k=', 'base64');
+const JPEG_CMYK_ADOBE = Buffer.from('/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwACAQEBAQECAQEBAgICAgIEAwICAgIFBAQDBAYFBgYGBQYGBgcJCAYHCQcGBggLCAkKCgoKCgYICwwLCgwJCgoK/8AAFAgAEAAQBEMRAE0RAFkRAEsRAP/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAA4EQwBNAFkASwAAPwD9MK/ZSvZK/fyiiiiiiiiiiiiv/9k=', 'base64');
+{
+  const raw = (bytes, dict) => ({ dict: `/Filter /FlateDecode ${dict}`, data: deflateSync(Buffer.from(bytes)) });
+  // relieve sombreado 4×4 en gris (claro arriba, oscuro abajo)
+  const shade = raw([255, 255, 255, 255, 200, 200, 200, 200, 100, 100, 100, 100, 0, 0, 0, 0], '/Type /XObject /Subtype /Image /Width 4 /Height 4 /BitsPerComponent 8 /ColorSpace /DeviceGray');
+  // grupo de la máscara: la imagen del relieve sobre la página
+  const maskGroup = { dict: `/Type /XObject /Subtype /Form /BBox [0 0 595 842] /Group << /S /Transparency /CS /DeviceGray >> /Resources << /XObject << /Im0 9 0 R >> >>`, data: Buffer.from('q 400 0 0 300 50 400 cm /Im0 Do Q') };
+  const content = `q 50 400 400 300 re W n
+/OC /L0 BDC 0.2 0.1 0.4 0 k 0 380 300 340 re f 1 0.3 0 0 k 300 380 200 340 re f EMC
+/OC /L1 BDC q /GSm gs 0 0 0 1 k 50 400 400 300 re f Q EMC
+/OC /L2 BDC q 100 450 100 100 re W n /GSmul gs q 200 0 0 200 20 420 cm /JC Do Q Q q 250 450 100 100 re W n q 100 0 0 100 250 450 cm /JA Do Q Q EMC
+Q
+/OC /L3 BDC 0 0 1 RG 3 w 60 410 m 440 690 l S EMC`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R 8 0 R] /D << /Locked [8 0 R] >> >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Properties << /L0 5 0 R /L1 6 0 R /L2 7 0 R /L3 8 0 R >> /ExtGState << /GSm << /SMask << /S /Luminosity /G 10 0 R >> /BM /Multiply >> /GSmul << /BM /Multiply >> >> /XObject << /JC 11 0 R /JA 12 0 R >> >> >>',
+    flate(content),
+    '<< /Type /OCG /Name (Unidades) >>',
+    '<< /Type /OCG /Name (Relieve) >>',
+    '<< /Type /OCG /Name (Raster) >>',
+    '<< /Type /OCG /Name (Fallas) >>',
+    shade,
+    maskGroup,
+    { dict: `/Type /XObject /Subtype /Image /Width 16 /Height 16 /BitsPerComponent 8 /ColorSpace /DeviceCMYK /Filter /DCTDecode`, data: JPEG_CMYK_TINTA },
+    { dict: `/Type /XObject /Subtype /Image /Width 16 /Height 16 /BitsPerComponent 8 /ColorSpace /DeviceCMYK /Decode [1 0 1 0 1 0 1 0] /Filter /DCTDecode`, data: JPEG_CMYK_ADOBE },
+  ];
+  const pdf = buildPdf(objs);
+  const r = pdfToSvg(pdf, { name: 'Mapa' });
+  // el rectángulo negro con la máscara NO llega como polígono negro: es una composición rasterizada
+  ok(!/fill="#000000"/.test(r.svg), 'sin relleno negro en el SVG');
+  const comp = r.images.find((im) => im.composite);
+  ok(comp && comp.layer === 'Relieve' && comp.blend === 'multiply', `composición del relieve: ${comp && [comp.layer, comp.blend]}`);
+  ok(comp && comp.composite.items.length === 1 && comp.composite.items[0].kind === 'fill' && comp.composite.items[0].css === '#000000', 'contenido de la composición: el rectángulo negro');
+  ok(comp && comp.composite.mask.items.length === 1 && comp.composite.mask.items[0].kind === 'image' && comp.composite.mask.items[0].px.w === 4, 'máscara: la imagen del relieve');
+  ok(comp && comp.composite.items[0].clips.length === 1, 'la composición conserva el recorte del marco');
+  // recuadro de la composición: el del marco (50..450 × 142..442 en la página SVG)
+  ok(comp && Math.abs(comp.box[0] - 50) < 0.01 && Math.abs(comp.box[2] - 450) < 0.01 && Math.abs(comp.box[1] - 142) < 0.01 && Math.abs(comp.box[3] - 442) < 0.01, `recuadro: ${comp?.box}`);
+  // imágenes JPEG CMYK: colores claros (pastel), no casi negros
+  const plain = r.images.filter((im) => !im.composite);
+  ok(plain.length === 2, `dos imágenes sueltas: ${plain.length}`);
+  for (const im of plain) {
+    const px = im.px;
+    ok(px.rgba && !px.jpeg, 'JPEG CMYK decodificado aquí, no por el navegador');
+    const [R, G, B] = px.rgba;
+    // C 20 % M 10 % Y 40 % → ≈ (204, 229, 153)
+    ok(Math.abs(R - 204) < 6 && Math.abs(G - 229) < 6 && Math.abs(B - 153) < 6, `color del JPEG CMYK: ${[R, G, B]}`);
+  }
+  const mul = plain.find((im) => im.blend === 'multiply');
+  ok(mul && mul.clips.length === 2 && Math.abs(mul.box[0] - 100) < 0.01 && Math.abs(mul.box[2] - 200) < 0.01, `imagen recortada por su máscara de recorte: ${mul?.box}`);
+  // apilado: Unidades, relieve, Raster (imágenes), Fallas
+  const order = r.stack.map((e) => (e.image != null ? `img:${r.images[e.image].layer}` : e.name));
+  ok(order.join('|') === 'Unidades|img:Relieve|img:Raster|img:Raster|Fallas', `apilado: ${order.join('|')}`);
+  ok(r.lockedLayers.join() === 'Fallas', `capas con candado: ${r.lockedLayers}`);
+
+  const res = importPdf(pdf, { refScale: 25000, name: 'Mapa' });
+  ok(res.lockedLayers.join() === 'Fallas' && res.stack.length === 5, 'importPdf entrega apilado y candados');
+  const byId = new Map(res.layers.map((l) => [l.svgId, l]));
+  ok(res.stack.filter((e) => e.svgId).every((e) => byId.get(e.svgId)?.shapes.length), 'cada capa del apilado tiene sus formas');
+  const uni = res.layers.find((l) => l.name === 'Unidades');
+  ok(uni && uni.shapes[0].type === 'group' && uni.shapes[0].clip, 'polígonos de unidades dentro del recorte del marco');
+}
+
+
+/* --------------------- SVG exportado por Illustrator: clases CSS, imagen incrustada y vinculada */
+{
+  const png1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" id="Capa_1" data-name="Capa 1" viewBox="0 0 400 300">
+<defs><style>.cls-1{fill:#e0c890;}.cls-2{fill:none;stroke:#1d3fbb;stroke-width:2px;}.cls-3{mix-blend-mode:multiply;}</style></defs>
+<g id="Relieve" data-name="Relieve"><image class="cls-3" width="100" height="75" transform="scale(4)" xlink:href="${png1}"/></g>
+<g id="Unidades" data-name="Unidades"><polygon class="cls-1" points="10 10 200 10 200 200 10 200"/>
+<image width="50" height="50" transform="translate(220 20)" xlink:href="../Rasters/hillshade_maule.tif"/></g>
+<g id="Fallas" data-name="Fallas"><line class="cls-2" x1="0" y1="0" x2="400" y2="300"/></g>
+</svg>`;
+  const r = importSvg(svg, { refScale: 25000 });
+  const uni = r.layers.find((l) => l.name === 'Unidades');
+  ok(uni && uni.shapes[0].style.fill === '#e0c890', `relleno por clase CSS: ${uni?.shapes[0].style.fill}`);
+  ok(r.images.length === 1 && r.images[0].blend === 'multiply' && r.images[0].href.startsWith('data:image/png'), 'imagen incrustada con su modo de fusión');
+  ok(r.images[0].layer === -1 && r.images[0].after === -1, 'la capa «Relieve» solo tiene la imagen y es la primera: va abajo de todo');
+  const [a, b, c] = r.images[0].corners;
+  ok(Math.abs(b[0] - a[0] - 400 * (25.4 / 72) * 25) < 1 && Math.abs(a[1] - c[1] - 300 * (25.4 / 72) * 25) < 1, `tamaño de la imagen en el terreno: ${b[0] - a[0]}`);
+  ok(r.linked.join() === 'hillshade_maule.tif' && r.warnings.some((w) => w.includes('hillshade_maule.tif')), `aviso de imagen vinculada: ${r.warnings.join(' / ')}`);
+}
+
 /* ------------------------------------------------- imágenes incrustadas */
 {
   const raw = (bytes) => ({ dict: '/Filter /FlateDecode', data: deflateSync(Buffer.from(bytes)) });

@@ -659,6 +659,9 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
     return out;
   };
 
+  const images = []; // imágenes incrustadas: esquinas (sup. izq., sup. der., inf. izq.) en unidades del SVG
+  const linked = new Set(); // nombres de archivos vinculados que no vienen dentro del SVG
+  let topEl = null; // elemento de primer nivel que se está recorriendo (para ubicar las imágenes entre las capas)
   const walk = (el, m, parentStyle, opacity) => {
     const tag = el.tagName.toLowerCase().replace(/^svg:/, '');
     if (['defs', 'clippath', 'mask', 'pattern', 'lineargradient', 'radialgradient', 'style', 'title', 'desc', 'metadata', 'symbol', 'marker', 'filter', 'script', 'foreignobject'].includes(tag)) return [];
@@ -666,7 +669,7 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
     if (cs.display === 'none' || cs.visibility === 'hidden') return [];
     let M = mul(m, parseTransform(el.getAttribute('transform')));
     const op = opacity * (cs.opacity != null ? clamp01(parseFloat(cs.opacity)) : 1);
-    if (cs['mix-blend-mode'] && cs['mix-blend-mode'] !== 'normal') warnings.add(`modo de fusión «${cs['mix-blend-mode']}» aplicado como normal en algunos objetos`);
+    if (tag !== 'image' && cs['mix-blend-mode'] && cs['mix-blend-mode'] !== 'normal') warnings.add(`modo de fusión «${cs['mix-blend-mode']}» aplicado como normal en algunos objetos`);
     let out = [];
     switch (tag) {
       case 'svg':
@@ -688,6 +691,7 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
         if (out.length > 1 || (out.length === 1 && name)) {
           const g = makeGroup(out, { name: name || 'Grupo' });
           g._svgName = name;
+          g._svgId = el.getAttribute('id') || null;
           return [g];
         }
         return out;
@@ -731,9 +735,27 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
       case 'text':
         out = textShapes(el, M, cs, op, k, computed);
         return withClip(el, out, M, cs);
-      case 'image':
-        warnings.add('las imágenes incrustadas no se importan (usa Archivo → GeoTIFF o Georreferenciar)');
+      case 'image': {
+        // imagen incrustada (data:…) → capa de imagen; vinculada (archivo aparte) → aviso con su nombre
+        const href = (el.getAttribute('href') || el.getAttribute('xlink:href') || '').trim();
+        const w = parseFloat(el.getAttribute('width'));
+        const hh = parseFloat(el.getAttribute('height'));
+        if (!href || !(w > 0) || !(hh > 0)) return [];
+        if (!/^data:image\/(png|jpe?g|gif|webp|bmp|svg\+xml)[;,]/i.test(href)) {
+          const file = decodeURIComponent(href.replace(/^file:\/+/, '').split(/[?#]/)[0]).split(/[\\/]/).pop() || href.slice(0, 40);
+          if (/^data:/i.test(href)) warnings.add(`una imagen incrustada en un formato que el navegador no lee (${href.slice(5, href.indexOf(';') > 0 ? href.indexOf(';') : 20)}): guárdala como PNG o JPEG`);
+          else linked.add(file);
+          return [];
+        }
+        const x = parseFloat(el.getAttribute('x')) || 0;
+        const y = parseFloat(el.getAttribute('y')) || 0;
+        const at = (u, v) => {
+          const q = [x + u * w, y + v * hh];
+          return [M[0] * q[0] + M[2] * q[1] + M[4], M[1] * q[0] + M[3] * q[1] + M[5]];
+        };
+        images.push({ href, corners: [at(0, 0), at(1, 0), at(0, 1)], opacity: op, blend: cs['mix-blend-mode'] || 'normal', top: topEl });
         return [];
+      }
       default:
         return [];
     }
@@ -771,13 +793,20 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
   };
 
   const shapesMm = [];
-  for (const c of root.children) shapesMm.push(...walk(c, rootM, computed(root, null), 1));
+  const rootKids = [...root.children];
+  for (const c of root.children) {
+    topEl = c;
+    const got = walk(c, rootM, computed(root, null), 1);
+    for (const g of got) if (g.type === 'group') g._svgTop = c;
+    shapesMm.push(...got);
+  }
+  if (linked.size) warnings.add(`${linked.size === 1 ? 'una imagen vinculada' : `${linked.size} imágenes vinculadas`} (${[...linked].slice(0, 4).join(', ')}${linked.size > 4 ? '…' : ''}) no viene dentro del SVG y no se puede leer: en Illustrator incrústala (Vínculos → Incrustar imagen) o abre el .ai directamente`);
 
   // capas: grupos de primer nivel con nombre (Illustrator: id="Capa_1" data-name="Capa 1")
   const layersMm = [];
   const loose = [];
   for (const s of shapesMm) {
-    if (s.type === 'group' && !s.clip && s._svgName) layersMm.push({ name: s._svgName, shapes: s.children });
+    if (s.type === 'group' && !s.clip && s._svgName) layersMm.push({ name: s._svgName, svgId: s._svgId, top: s._svgTop, shapes: s.children });
     else loose.push(s);
   }
   // un SVG de Illustrator con una sola capa la declara en el propio <svg>
@@ -785,6 +814,12 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
 
   // de mm de papel (y hacia abajo) al terreno, centrado
   let box = bboxMm(shapesMm);
+  for (const im of images) {
+    const xs = [im.corners[0][0], im.corners[1][0], im.corners[2][0], im.corners[1][0] + im.corners[2][0] - im.corners[0][0]];
+    const ys = [im.corners[0][1], im.corners[1][1], im.corners[2][1], im.corners[1][1] + im.corners[2][1] - im.corners[0][1]];
+    const b = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+    box = box ? { minX: Math.min(box.minX, b.minX), minY: Math.min(box.minY, b.minY), maxX: Math.max(box.maxX, b.maxX), maxY: Math.max(box.maxY, b.maxY) } : b;
+  }
   // algo más que debe quedar en su lugar junto a las formas (las imágenes de un PDF)
   if (extraBox) {
     const [a, b, c, d] = extraBox;
@@ -802,13 +837,26 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
     if (placed.has(s)) return s;
     placed.add(s);
     delete s._svgName;
+    delete s._svgId;
+    delete s._svgTop;
     if (s.type === 'group') s.children.forEach(place);
     else mapPointsInPlace(s, toWorld);
     return s;
   };
   const shapes = shapesMm.map(place);
-  const layers = layersMm.map((l) => ({ name: l.name, shapes: l.shapes.map(place) }));
-  return { shapes, layers, warnings: [...warnings], gisdrawer: null, toWorld, sizeMm: box ? [(box.maxX - box.minX) * k, (box.maxY - box.minY) * k] : [0, 0] };
+  const layers = layersMm.map((l) => ({ name: l.name, ...(l.svgId ? { svgId: l.svgId } : {}), shapes: l.shapes.map(place) }));
+  // imágenes en el terreno, cada una junto a la capa de primer nivel que la contiene (índice en `layers`; -1: debajo de todo)
+  const outImages = images.map((im) => ({
+    href: im.href,
+    name: im.top?.getAttribute('data-name') || (im.top?.getAttribute('id') || '').replace(/_/g, ' ') || null,
+    corners: im.corners.map(([x, y]) => toWorld(x, y)),
+    opacity: im.opacity,
+    blend: im.blend,
+    layer: layersMm.findIndex((l) => l.top === im.top),
+    // sin capa propia (un grupo que solo trae la imagen): encima de la última capa que la precede
+    after: layersMm.reduce((k, l, i) => (l.top && rootKids.indexOf(l.top) < rootKids.indexOf(im.top) ? i : k), -1),
+  }));
+  return { shapes, layers, images: outImages, linked: [...linked], warnings: [...warnings], gisdrawer: null, toWorld, sizeMm: box ? [(box.maxX - box.minX) * k, (box.maxY - box.minY) * k] : [0, 0] };
 }
 
 const pick = (decls) => Object.fromEntries(Object.entries(decls).filter(([key]) => STYLE_PROPS.includes(key)));

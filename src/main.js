@@ -75,12 +75,10 @@ async function importPdfOffThread(buf, opts) {
   return importPdf(buf, opts);
 }
 
-/**
- * Imagen de un PDF / .ai (píxeles o JPEG, con su alfa) → imagen alineada a
- * los ejes, ya girada o volteada como en la página, en PNG para guardarla.
- */
-async function rasterizePdfImage(im) {  // → { bitmap, blob: Promise<Blob> }
-  const { px, T, box } = im;
+/** Píxeles de una imagen de un PDF / .ai (RGBA o JPEG, con su alfa) → lienzo del tamaño de la imagen. */
+const pxCanvases = new WeakMap();
+async function pdfPxCanvas(px) {
+  if (pxCanvases.has(px)) return pxCanvases.get(px);
   const src = makeCanvas(px.w, px.h);
   const sctx = src.getContext('2d');
   if (px.rgba) sctx.putImageData(new ImageData(px.rgba, px.w, px.h), 0, 0);
@@ -93,25 +91,146 @@ async function rasterizePdfImage(im) {  // → { bitmap, blob: Promise<Blob> }
       sctx.putImageData(id, 0, 0);
     }
   }
-  // misma cantidad de píxeles que la original, hasta 8192 de lado
+  pxCanvases.set(px, src);
+  return src;
+}
+
+/**
+ * Dibuja objetos de una composición del PDF (rellenos, trazos, imágenes, cada
+ * uno con sus recortes) en un lienzo; `B` lleva de la página (pt) al lienzo.
+ */
+async function drawPdfItems(ctx, items, B) {
+  for (const it of items) {
+    ctx.save();
+    ctx.setTransform(...B);
+    for (const c of it.clips || []) ctx.clip(new Path2D(c.d), c.rule || 'nonzero');
+    ctx.globalAlpha = it.alpha ?? 1;
+    if (it.kind === 'fill') {
+      ctx.fillStyle = it.css;
+      ctx.fill(new Path2D(it.d), it.rule || 'nonzero');
+    } else if (it.kind === 'stroke') {
+      ctx.strokeStyle = it.css;
+      ctx.lineWidth = it.width;
+      ctx.lineCap = ['butt', 'round', 'square'][it.cap] || 'butt';
+      ctx.lineJoin = ['miter', 'round', 'bevel'][it.join] || 'miter';
+      ctx.miterLimit = it.miter || 10;
+      ctx.setLineDash(it.dash || []);
+      ctx.stroke(new Path2D(it.d));
+    } else if (it.kind === 'image') {
+      const src = await pdfPxCanvas(it.px);
+      // píxel (fila 0 arriba) → cuadrado unidad del PDF → página
+      const M = it.M;
+      const w = it.px.w;
+      const h = it.px.h;
+      ctx.transform(M[0] / w, M[1] / w, -M[2] / h, -M[3] / h, M[2] + M[4], M[3] + M[5]);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(src, 0, 0);
+    }
+    ctx.restore();
+  }
+}
+
+/** Píxeles por punto de las imágenes de una lista de objetos (para no perder detalle al rasterizar). */
+function itemsPpu(items) {
+  let ppu = 0;
+  for (const it of items) {
+    if (it.kind !== 'image') continue;
+    const a = Math.abs(it.M[0] * it.M[3] - it.M[1] * it.M[2]) || 1;
+    ppu = Math.max(ppu, Math.sqrt((it.px.w * it.px.h) / a));
+  }
+  return ppu;
+}
+
+/**
+ * Imagen de un PDF / .ai → imagen alineada a los ejes, ya girada o volteada
+ * como en la página, recortada por sus máscaras de recorte, en PNG para
+ * guardarla. Una composición (lo pintado bajo una máscara de opacidad hecha
+ * con raster) se dibuja entera y se le aplica la máscara.
+ */
+async function rasterizePdfImage(im) {  // → { bitmap, blob: Promise<Blob> }
+  const { px, T, box } = im;
   const bw = box[2] - box[0];
   const bh = box[3] - box[1];
-  let ppu = Math.sqrt((px.w * px.h) / (im.area || bw * bh || 1));
-  ppu = Math.min(ppu, 8192 / Math.max(bw, bh, 1e-9));
+  let ppu;
+  if (im.composite) ppu = Math.max(itemsPpu(im.composite.items), itemsPpu(im.composite.mask.items)) || 4;
+  else ppu = Math.sqrt((px.w * px.h) / (im.area || bw * bh || 1));
+  // misma cantidad de píxeles que la original, hasta 8192 de lado y 40 Mpx
+  ppu = Math.min(ppu, 8192 / Math.max(bw, bh, 1e-9), Math.sqrt(40e6 / Math.max(bw * bh, 1e-9)));
   const W = Math.max(1, Math.round(bw * ppu));
   const H = Math.max(1, Math.round(bh * ppu));
-  // imagen sin girar, volteada ni transparente, de su tamaño: no hace falta volver a dibujarla
-  const plain = (im.opacity ?? 1) === 1 && Math.abs(T[1]) < 1e-9 && Math.abs(T[2]) < 1e-9 && T[0] > 0 && T[3] > 0 && Math.abs(W - px.w) <= 1 && Math.abs(H - px.h) <= 1;
+  const B = [W / bw, 0, 0, H / bh, (-box[0] * W) / bw, (-box[1] * H) / bh]; // página → lienzo
+  if (im.composite) {
+    const out = makeCanvas(W, H);
+    const ctx = out.getContext('2d');
+    await drawPdfItems(ctx, im.composite.items, B);
+    // máscara: su luminosidad (sobre el gris de fondo /BC) o su alfa
+    const mk = im.composite.mask;
+    const mc = makeCanvas(W, H);
+    const mctx = mc.getContext('2d');
+    if (!mk.alphaMode) {
+      const g = Math.round((mk.bc || 0) * 255);
+      mctx.fillStyle = `rgb(${g},${g},${g})`;
+      mctx.fillRect(0, 0, W, H);
+    }
+    await drawPdfItems(mctx, mk.items, B);
+    const m = mctx.getImageData(0, 0, W, H).data;
+    const id = ctx.getImageData(0, 0, W, H);
+    const d = id.data;
+    for (let k = 0; k < d.length; k += 4) {
+      const a = mk.alphaMode ? m[k + 3] : 0.3 * m[k] + 0.59 * m[k + 1] + 0.11 * m[k + 2];
+      d[k + 3] = (d[k + 3] * a) / 255;
+    }
+    ctx.putImageData(id, 0, 0);
+    return { bitmap: await createImageBitmap(out), blob: canvasBlob(out) };
+  }
+  const src = await pdfPxCanvas(px);
+  // imagen sin girar, volteada, recortada ni transparente, de su tamaño: no hace falta volver a dibujarla
+  const plain = (im.opacity ?? 1) === 1 && !im.clips?.length && Math.abs(T[1]) < 1e-9 && Math.abs(T[2]) < 1e-9 && T[0] > 0 && T[3] > 0 && Math.abs(W - px.w) <= 1 && Math.abs(H - px.h) <= 1;
   let out = src;
   if (!plain) {
     out = makeCanvas(W, H);
     const ctx = out.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
+    // recortes (en la página)
+    ctx.setTransform(...B);
+    for (const c of im.clips || []) ctx.clip(new Path2D(c.d), c.rule || 'nonzero');
     ctx.globalAlpha = im.opacity ?? 1;
-    ctx.setTransform(T[0] * ppu, T[1] * ppu, T[2] * ppu, T[3] * ppu, T[4] * ppu, T[5] * ppu);
+    ctx.setTransform(T[0] * B[0], T[1] * B[3], T[2] * B[0], T[3] * B[3], T[4] * B[0], T[5] * B[3]);
     ctx.drawImage(src, 0, 0);
   }
   return { bitmap: await createImageBitmap(out), blob: canvasBlob(out) };
+}
+
+/**
+ * Imagen incrustada de un SVG (data URL) con sus esquinas en el terreno
+ * (sup. izq., sup. der., inf. izq.) → imagen alineada a los ejes, ya girada.
+ */
+async function rasterizeSvgImage(im) {  // → { bitmap, blob: Promise<Blob>, bounds }
+  const blob0 = await (await fetch(im.href)).blob();
+  const bmp = await createImageBitmap(blob0);
+  const [a, b, c] = im.corners;
+  const d = [b[0] + c[0] - a[0], b[1] + c[1] - a[1]];
+  const xs = [a[0], b[0], c[0], d[0]];
+  const ys = [a[1], b[1], c[1], d[1]];
+  const bounds = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const bw = bounds[2] - bounds[0];
+  const bh = bounds[3] - bounds[1];
+  let ppu = bmp.width / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1);
+  ppu = Math.min(ppu, 8192 / Math.max(bw, bh, 1e-9), Math.sqrt(40e6 / Math.max(bw * bh, 1e-9)));
+  const W = Math.max(1, Math.round(bw * ppu));
+  const H = Math.max(1, Math.round(bh * ppu));
+  const out = makeCanvas(W, H);
+  const ctx = out.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.globalAlpha = im.opacity ?? 1;
+  // píxel → terreno (esquinas) → lienzo (y hacia abajo)
+  const ux = [(b[0] - a[0]) / bmp.width, (b[1] - a[1]) / bmp.width];
+  const vy = [(c[0] - a[0]) / bmp.height, (c[1] - a[1]) / bmp.height];
+  const sx = W / bw;
+  const sy = H / bh;
+  ctx.setTransform(ux[0] * sx, -ux[1] * sy, vy[0] * sx, -vy[1] * sy, (a[0] - bounds[0]) * sx, (bounds[3] - a[1]) * sy);
+  ctx.drawImage(bmp, 0, 0);
+  return { bitmap: await createImageBitmap(out), blob: canvasBlob(out), bounds };
 }
 
 class App {
@@ -2351,7 +2470,8 @@ class App {
       this.pasteN = 0;
       return this.pasteInternal(inPlace, where, anchor);
     }
-    if (!r.shapes.length) return this.message('El SVG del portapapeles no trae formas');
+    if (r.images?.length) r.warnings.push(`${r.images.length} imagen(es) del SVG no se pegan: ábrelo con Archivo → Importar SVG / .ai`);
+    if (!r.shapes.length) return this.message(`El SVG del portapapeles no trae formas${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, r.warnings.length ? 9000 : 4000);
     const layer = this.pasteLayer(anchor);
     if (!layer) return;
     const ids = new Set(r.shapes.map((x) => x.id));
@@ -2840,16 +2960,56 @@ class App {
     }
     let doc = doc0;
     const all = [];
+    const made = []; // capa vectorial de cada capa del SVG (o null)
     for (const L of r.layers) {
-      if (!L.shapes.length) continue;
+      if (!L.shapes.length) {
+        made.push(null);
+        continue;
+      }
       const layer = makeVectorLayer(L.name || base, { items: L.shapes });
       doc = addLayer(doc, layer, doc.activeLayerId);
+      made.push(layer);
       all.push(...L.shapes);
     }
-    if (!all.length) return this.message(`${f.name} no trae formas vectoriales${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, 6000);
+    // imágenes incrustadas: bajo la capa que las contiene (encima, si se funden multiplicando)
+    let nImg = 0;
+    const boxes = [];
+    for (const im of r.images || []) {
+      let built;
+      try {
+        built = await rasterizeSvgImage(im);
+      } catch (err) {
+        console.warn('imagen del SVG', err);
+        continue;
+      }
+      const fileId = newId('F');
+      const [x0, y0, x1, y1] = built.bounds;
+      imageFiles.set(fileId, { bitmap: built.bitmap, x0, y0, x1, y1 });
+      built.blob
+        .then((b) => b.arrayBuffer())
+        .then((buffer) => saveFile(fileId, { kind: 'image', name: `${base}.png`, format: 'bitmap', mime: 'image/png', buffer, bounds: built.bounds }))
+        .catch(() => null);
+      const owner = made[im.layer] || null;
+      const l = makeRasterLayer('image', `${owner?.name || im.name || base} · imagen`, { fileId, bounds: built.bounds }, { blend: im.blend || 'normal' });
+      const layers = doc.layers.slice();
+      const prev = !owner && im.after >= 0 ? made.slice(0, im.after + 1).reverse().find(Boolean) : null;
+      let at;
+      if (owner) at = layers.findIndex((x) => x.id === owner.id) + (l.blend !== 'normal' ? 1 : 0);
+      else if (prev) at = layers.findIndex((x) => x.id === prev.id) + 1;
+      else at = layers.findIndex((x) => made.includes(x));
+      if (at < 0) at = layers.length;
+      layers.splice(at, 0, l);
+      doc = { ...doc, layers };
+      boxes.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      nImg++;
+    }
+    if (!all.length && !nImg) return this.message(`${f.name} no trae formas vectoriales${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, 6000);
     this.history.commit(doc);
-    this.zoomToShapes(all);
-    this.message(`${all.length} objeto(s) en ${r.layers.length} capa(s) desde ${f.name}${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, 6000);
+    if (boxes.length) {
+      const box = unionBBox([...all.map((s) => shapeBBox(s, this.editor.est())), ...boxes]);
+      if (box) this.view.fit(box);
+    } else this.zoomToShapes(all);
+    this.message(`${all.length} objeto(s) en ${r.layers.length} capa(s)${nImg ? ` y ${nImg} imagen(es)` : ''} desde ${f.name}${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, r.warnings.length ? 12000 : 6000);
   }
 
   /**
@@ -2870,54 +3030,76 @@ class App {
     if (r.canvas) fresh.canvas = r.canvas;
     if (!r.layers.some((L) => L.shapes.length) && !r.images.length) return this.message(`${fileName} no trae formas ni imágenes${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, 6000);
     const placeholder = fresh.activeLayerId; // la capa «Dibujo» vacía del proyecto nuevo
-    let doc = { ...fresh, layers: fresh.layers.map((l) => (l.kind === 'basemap' ? { ...l, visible: false } : l)) };
+    const doc0 = { ...fresh, layers: fresh.layers.map((l) => (l.kind === 'basemap' ? { ...l, visible: false } : l)) };
+    const hidden = new Set(r.hiddenLayers || []);
+    const locked = new Set(r.lockedLayers || []);
+    // apilado de abajo hacia arriba, como en Illustrator: capas vectoriales e imágenes intercaladas
+    const byId = new Map(r.layers.filter((L) => L.svgId).map((L) => [L.svgId, L]));
+    const inStack = new Set((r.stack || []).filter((e) => e.svgId).map((e) => e.svgId));
+    const looseVec = r.layers.filter((L) => !L.svgId || !inStack.has(L.svgId)).map((L) => ({ vec: L }));
+    // sin apilado (no debería pasar): las imágenes debajo de todo, como antes
+    const stack = r.stack?.length ? [...looseVec, ...r.stack] : [...r.images.map((_, i) => ({ image: i })), ...looseVec];
     const all = [];
-    for (const L of r.layers) {
-      if (!L.shapes.length) continue;
-      const layer = makeVectorLayer(L.name || title, { items: L.shapes });
-      if (r.hiddenLayers?.includes(L.name)) layer.visible = false;
-      doc = addLayer(doc, layer, doc.activeLayerId);
-      all.push(...L.shapes);
-    }
-    if (all.length) doc = { ...doc, layers: doc.layers.filter((l) => l.id !== placeholder) };
-    // imágenes: debajo de las capas vectoriales, en el orden en que se dibujan
     const boxes = [];
-    if (r.images.length) {
-      this.message(`Preparando ${r.images.length} imagen(es) de ${fileName}…`, 0);
-      const built = new Map();
-      const count = new Map();
-      for (const im of r.images) count.set(im.layer, (count.get(im.layer) || 0) + 1);
-      const seen = new Map();
-      for (const im of r.images) {
-        // una misma imagen colocada varias veces con igual tamaño comparte el archivo
-        const key = [im.T.slice(0, 4).map((v) => v.toFixed(6)).join(), im.opacity].join('|');
-        let byPx = built.get(im.px);
-        if (!byPx) built.set(im.px, (byPx = new Map()));
-        let fileId = byPx.get(key);
-        if (!fileId) {
-          const { bitmap, blob } = await rasterizePdfImage(im);
-          fileId = newId('F');
-          imageFiles.set(fileId, { bitmap, x0: im.bounds[0], y0: im.bounds[1], x1: im.bounds[2], y1: im.bounds[3] });
-          // el PNG para guardar se codifica y escribe en segundo plano: el dibujo ya se puede ver y usar
-          const id = fileId;
-          blob
-            .then((b) => b.arrayBuffer())
-            .then((buffer) => saveFile(id, { kind: 'image', name: `${title}.png`, format: 'bitmap', mime: 'image/png', buffer, bounds: im.bounds }))
-            .catch(() => null);
-          byPx.set(key, fileId);
-        }
-        const k = (seen.get(im.layer) || 0) + 1;
-        seen.set(im.layer, k);
-        const name = `${im.layer || title}${count.get(im.layer) > 1 ? ` · imagen ${k}` : ' · imagen'}`;
-        const l = makeRasterLayer('image', name, { fileId, bounds: im.bounds });
-        if (r.hiddenLayers?.includes(im.layer)) l.visible = false;
-        const layers = doc.layers.slice();
-        const fv = layers.findIndex((x) => x.kind === 'vector');
-        layers.splice(fv < 0 ? layers.length : fv, 0, l);
-        doc = { ...doc, layers };
-        boxes.push({ x: im.bounds[0], y: im.bounds[1], w: im.bounds[2] - im.bounds[0], h: im.bounds[3] - im.bounds[1] });
+    const newLayers = [];
+    const built = new Map();
+    const count = new Map();
+    for (const im of r.images) count.set(im.layer, (count.get(im.layer) || 0) + 1);
+    const seen = new Map();
+    if (r.images.length) this.message(`Preparando ${r.images.length} imagen(es) de ${fileName}…`, 0);
+    for (const e of stack) {
+      if (e.image == null) {
+        const L = e.vec || byId.get(e.svgId);
+        if (!L?.shapes.length) continue;
+        const orig = e.layer ?? L.name;
+        const layer = makeVectorLayer(L.name || title, { items: L.shapes, blend: e.blend || 'normal' });
+        if (hidden.has(orig) || hidden.has(L.name)) layer.visible = false;
+        if (locked.has(orig) || locked.has(L.name)) layer.locked = true;
+        newLayers.push(layer);
+        all.push(...L.shapes);
+        continue;
       }
+      const im = r.images[e.image];
+      if (!im) continue;
+      let fileId = null;
+      // una misma imagen colocada varias veces con igual tamaño (y sin recortes) comparte el archivo
+      const key = im.composite || im.clips?.length ? null : [im.T.slice(0, 4).map((v) => v.toFixed(6)).join(), im.opacity].join('|');
+      let byPx = null;
+      if (key) {
+        byPx = built.get(im.px);
+        if (!byPx) built.set(im.px, (byPx = new Map()));
+        fileId = byPx.get(key) || null;
+      }
+      if (!fileId) {
+        let made;
+        try {
+          made = await rasterizePdfImage(im);
+        } catch (err) {
+          console.warn('imagen del PDF', err);
+          continue;
+        }
+        const { bitmap, blob } = made;
+        fileId = newId('F');
+        imageFiles.set(fileId, { bitmap, x0: im.bounds[0], y0: im.bounds[1], x1: im.bounds[2], y1: im.bounds[3] });
+        // el PNG para guardar se codifica y escribe en segundo plano: el dibujo ya se puede ver y usar
+        const id = fileId;
+        blob
+          .then((b) => b.arrayBuffer())
+          .then((buffer) => saveFile(id, { kind: 'image', name: `${title}.png`, format: 'bitmap', mime: 'image/png', buffer, bounds: im.bounds }))
+          .catch(() => null);
+        if (byPx) byPx.set(key, fileId);
+      }
+      const k = (seen.get(im.layer) || 0) + 1;
+      seen.set(im.layer, k);
+      const name = `${im.layer || title}${count.get(im.layer) > 1 ? ` · imagen ${k}` : ' · imagen'}`;
+      const l = makeRasterLayer('image', name, { fileId, bounds: im.bounds }, { blend: im.blend || 'normal' });
+      if (hidden.has(im.layer)) l.visible = false;
+      newLayers.push(l);
+      boxes.push({ x: im.bounds[0], y: im.bounds[1], w: im.bounds[2] - im.bounds[0], h: im.bounds[3] - im.bounds[1] });
     }
+    const base = all.length ? doc0.layers.filter((l) => l.id !== placeholder) : doc0.layers;
+    const topVec = [...newLayers].reverse().find((l) => l.kind === 'vector');
+    const doc = { ...doc0, layers: [...base, ...newLayers], activeLayerId: topVec?.id || doc0.activeLayerId };
     this.history.commit(doc);
     if (canvasMode) {
       this.applyCanvasDefaults();

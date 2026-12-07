@@ -17,7 +17,12 @@ self.onmessage = (e) => {
     // las formas viajan empaquetadas y los píxeles sin copiarse; `shapes` repite lo mismo que `layers`
     const packed = packLayers(result.layers);
     const transfer = new Set(packed.transfer);
-    for (const im of result.images) if (im.px.rgba) transfer.add(im.px.rgba.buffer);
+    const add = (px) => px?.rgba && transfer.add(px.rgba.buffer);
+    for (const im of result.images) {
+      add(im.px);
+      // composiciones con máscara rasterizada: las imágenes de dentro
+      for (const it of [...(im.composite?.items || []), ...(im.composite?.mask.items || [])]) add(it.px);
+    }
     self.postMessage({ ok: true, result: { ...result, shapes: [], layers: packed.layers } }, [...transfer]);
   } catch (err) {
     self.postMessage({ ok: false, error: err?.message || String(err) });
