@@ -147,7 +147,7 @@ export function normalizeDoc(doc) {
   };
   const layers = doc.layers.map((l) => (l.kind === 'vector' && l.items ? { ...l, items: l.items.map(fixShape) } : l));
   const layout = doc.layout ? { ...doc.layout, texts: (doc.layout.texts || []).map(fixText), offsets: doc.layout.offsets || {}, scales: doc.layout.scales || {} } : doc.layout;
-  return { ...doc, projectId: doc.projectId || newId('P'), layers, layout, canvas: normalizeCanvas(doc.canvas) };
+  return normalizeGroups({ ...doc, projectId: doc.projectId || newId('P'), layers, layout, canvas: normalizeCanvas(doc.canvas), layerGroups: Array.isArray(doc.layerGroups) ? doc.layerGroups : [] });
 }
 
 /* ------------------------------------------------------------- consultas */
@@ -253,15 +253,18 @@ export function mergeFields(fields, shapes) {
 export function addLayer(doc, layer, aboveId = null) {
   const layers = doc.layers.slice();
   const idx = aboveId ? layers.findIndex((l) => l.id === aboveId) : layers.length - 1;
+  // sobre una capa de un grupo: la nueva entra al mismo grupo (así el grupo sigue contiguo)
+  const ref = aboveId ? layers[idx] : null;
+  if (ref?.group && !('group' in layer)) layer = { ...layer, group: ref.group };
   layers.splice(idx + 1, 0, layer);
-  return { ...doc, layers, activeLayerId: layer.kind === 'vector' ? layer.id : doc.activeLayerId };
+  return normalizeGroups({ ...doc, layers, activeLayerId: layer.kind === 'vector' ? layer.id : doc.activeLayerId });
 }
 
 export function removeLayer(doc, id) {
   const layers = doc.layers.filter((l) => l.id !== id);
   let active = doc.activeLayerId;
   if (active === id) active = [...layers].reverse().find((l) => l.kind === 'vector')?.id || null;
-  return { ...doc, layers, activeLayerId: active };
+  return normalizeGroups({ ...doc, layers, activeLayerId: active });
 }
 
 /** Elimina varias capas de una vez (un solo paso de historial). */
@@ -270,7 +273,7 @@ export function removeLayers(doc, ids) {
   const layers = doc.layers.filter((l) => !set.has(l.id));
   let active = doc.activeLayerId;
   if (set.has(active)) active = [...layers].reverse().find((l) => l.kind === 'vector')?.id || null;
-  return { ...doc, layers, activeLayerId: active };
+  return normalizeGroups({ ...doc, layers, activeLayerId: active });
 }
 
 export function moveLayer(doc, id, delta) {
@@ -306,6 +309,108 @@ export function duplicateLayer(doc, id) {
   const copy = { ...JSON.parse(JSON.stringify(l)), id: newId(l.id[0]), name: `${l.name} (copia)` };
   if (copy.items) copy.items = l.items.map(cloneShape);
   return addLayer(doc, copy, id);
+}
+
+/* -------------------------------------------------------- grupos de capas */
+
+/**
+ * Grupos de capas (carpetas del panel). `doc.layerGroups` guarda cada grupo
+ * `{ id, name, color, collapsed }` y cada capa miembro lleva `group: id`.
+ * El orden de dibujo sigue siendo el de `doc.layers`; los miembros de un
+ * grupo se mantienen CONTIGUOS en ese arreglo, así el grupo es un bloque.
+ */
+export function findGroup(doc, gid) {
+  return (doc.layerGroups || []).find((g) => g.id === gid) || null;
+}
+
+export function groupMembers(doc, gid) {
+  return doc.layers.filter((l) => l.group === gid);
+}
+
+/** Quita grupos vacíos y referencias a grupos inexistentes, y junta los miembros de cada grupo junto al de más arriba. */
+export function normalizeGroups(doc) {
+  const groups = doc.layerGroups || [];
+  const known = new Set(groups.map((g) => g.id));
+  let layers = doc.layers.map((l) => {
+    if (!('group' in l) || (l.group && known.has(l.group))) return l;
+    const { group, ...rest } = l;
+    return rest;
+  });
+  for (const g of groups) {
+    const idx = [];
+    layers.forEach((l, i) => l.group === g.id && idx.push(i));
+    if (idx.length < 2 || idx[idx.length - 1] - idx[0] + 1 === idx.length) continue;
+    const top = idx[idx.length - 1];
+    const members = idx.map((i) => layers[i]);
+    const below = layers.slice(0, top).filter((l) => l.group !== g.id).length;
+    const rest = layers.filter((l) => l.group !== g.id);
+    rest.splice(below, 0, ...members);
+    layers = rest;
+  }
+  const used = new Set(layers.map((l) => l.group).filter(Boolean));
+  const layerGroups = groups.filter((g) => used.has(g.id));
+  const same = layers.length === doc.layers.length && layers.every((l, i) => l === doc.layers[i]) && layerGroups.length === groups.length;
+  if (same) return doc;
+  return { ...doc, layers, layerGroups };
+}
+
+/** Agrupa las capas `ids` en un grupo nuevo (sale de los grupos que tuvieran). Devuelve { doc, id }. */
+export function groupLayers(doc, ids, name = 'Grupo') {
+  const set = new Set(ids);
+  if (!doc.layers.some((l) => set.has(l.id))) return { doc, id: null };
+  const id = newId('G');
+  const layers = doc.layers.map((l) => (set.has(l.id) ? { ...l, group: id } : l));
+  const layerGroups = [...(doc.layerGroups || []), { id, name, color: '', collapsed: false }];
+  return { doc: normalizeGroups({ ...doc, layers, layerGroups }), id };
+}
+
+/** Deshace el grupo: sus capas quedan sueltas, en el mismo orden. */
+export function ungroupLayers(doc, gid) {
+  return normalizeGroups({ ...doc, layerGroups: (doc.layerGroups || []).filter((g) => g.id !== gid) });
+}
+
+export function updateGroup(doc, gid, patch) {
+  return { ...doc, layerGroups: (doc.layerGroups || []).map((g) => (g.id === gid ? { ...g, ...patch } : g)) };
+}
+
+/** Mete la capa en el grupo `gid` (o la saca con null). */
+export function setLayerGroup(doc, id, gid) {
+  const layers = doc.layers.map((l) => {
+    if (l.id !== id || (l.group || null) === (gid || null)) return l;
+    if (gid) return { ...l, group: gid };
+    const { group, ...rest } = l;
+    return rest;
+  });
+  if (layers.every((l, i) => l === doc.layers[i])) return doc;
+  return normalizeGroups({ ...doc, layers });
+}
+
+/** Arrastre de una capa en el panel: junto a `refId` y dentro del grupo `gid` (null = suelta). */
+export function moveLayerTo(doc, id, refId, above, gid) {
+  return setLayerGroup(moveLayerNextTo(doc, id, refId, above), id, gid);
+}
+
+/**
+ * Mueve el grupo entero (bloque) encima o debajo de la capa `refId`; si esa
+ * capa está en otro grupo, encima o debajo de ese grupo completo.
+ */
+export function moveGroupNextTo(doc, gid, refId, above) {
+  const members = groupMembers(doc, gid);
+  const ref = findLayer(doc, refId);
+  if (!members.length || !ref || ref.group === gid) return doc;
+  const rest = doc.layers.filter((l) => l.group !== gid);
+  let j;
+  if (ref.group) {
+    const idx = [];
+    rest.forEach((l, i) => l.group === ref.group && idx.push(i));
+    j = above ? idx[idx.length - 1] + 1 : idx[0];
+  } else {
+    const r = rest.findIndex((l) => l.id === refId);
+    j = above ? r + 1 : r;
+  }
+  rest.splice(j, 0, ...members);
+  if (rest.every((l, i) => l === doc.layers[i])) return doc;
+  return { ...doc, layers: rest };
 }
 
 /* ------------------------------------------------------------- historial */

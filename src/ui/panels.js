@@ -9,7 +9,7 @@
  */
 
 import { adjustRuns } from '../richText.js';
-import { BLEND_MODES, defaultLabels, findLayer, makeRasterLayer, makeVectorLayer, addLayer, removeLayer, removeLayers, moveLayerNextTo, duplicateLayer, updateLayer, mapShapes, layerOfShape, layerColor } from '../doc.js';
+import { BLEND_MODES, defaultLabels, findLayer, makeRasterLayer, makeVectorLayer, addLayer, removeLayer, removeLayers, moveLayerTo, moveGroupNextTo, groupLayers, ungroupLayers, updateGroup, findGroup, groupMembers, setLayerGroup, duplicateLayer, updateLayer, mapShapes, layerOfShape, layerColor } from '../doc.js';
 import { DASHES, MARKERS, POINT_SHAPES, defaultStyle, textMeasurer } from '../style.js';
 import { ORNAMENTS, ORNAMENT_LIMITS, ornamentDefaults } from '../ornaments.js';
 import { PATTERNS, PATTERN_GROUPS, patternPreview } from '../patterns.js';
@@ -84,6 +84,27 @@ export const FONTS = {
   "Optima, 'Segoe UI', sans-serif": 'Optima',
   "'Courier New', monospace": 'Courier',
 };
+
+
+/** Colores para resaltar el nombre de una capa o grupo ('' = sin resaltar). */
+const HIGHLIGHTS = ['#fde047', '#fdba74', '#fca5a5', '#f9a8d4', '#d8b4fe', '#93c5fd', '#67e8f9', '#86efac', '#bef264', '#d6d3d1'];
+
+/** Nombre de capa o grupo, con fondo de color si está resaltado. */
+function hlName(name, c) {
+  return h('span', { class: `lname${c ? ' hl' : ''}`, style: c ? `--hl:${c}` : null }, name);
+}
+
+/** Muestras de color para resaltar (más una a elección y «ninguno»). */
+function colorSwatches(value, onpick) {
+  const wrap = h('div', { class: 'hl-swatches' });
+  wrap.append(h('button', { type: 'button', class: `sw none${value ? '' : ' on'}`, title: 'Sin resaltar', onclick: () => onpick('') }, '∅'));
+  for (const c of HIGHLIGHTS) wrap.append(h('button', { type: 'button', class: `sw${value === c ? ' on' : ''}`, title: c, style: `background:${c}`, onclick: () => onpick(c) }));
+  const custom = color(value && !HIGHLIGHTS.includes(value) ? value : '#fde047', null, (v) => onpick(v));
+  custom.title = 'Otro color';
+  custom.classList.add('sw-custom');
+  wrap.append(custom);
+  return wrap;
+}
 
 export class Panels {
   constructor(app) {
@@ -202,7 +223,21 @@ export class Panels {
     // de arriba hacia abajo, como en cualquier programa de dibujo
     // capas a las que pertenece lo seleccionado: se resaltan con color
     const selLayers = new Set([...app.editor.selection].map((id) => layerOfShape(doc, id)?.id));
-    for (const l of [...doc.layers].reverse()) if (app.mode === 'gis' || !isGisLayer(l)) list.append(this.layerRow(l, selLayers.has(l.id)));
+    const shownLayer = (l) => app.mode === 'gis' || !isGisLayer(l);
+    const doneGroups = new Set();
+    for (const l of [...doc.layers].reverse()) {
+      if (!shownLayer(l)) continue;
+      const g = l.group && findGroup(doc, l.group);
+      if (!g) {
+        list.append(this.layerRow(l, selLayers.has(l.id)));
+        continue;
+      }
+      if (doneGroups.has(g.id)) continue;
+      doneGroups.add(g.id);
+      const members = groupMembers(doc, g.id).filter(shownLayer).reverse();
+      list.append(this.groupRow(g, members, members.some((m) => selLayers.has(m.id))));
+      if (!g.collapsed) for (const m of members) list.append(this.layerRow(m, selLayers.has(m.id)));
+    }
     const tip = (el, t) => (el && el.setAttribute('data-tip', t), el);
     // capas marcadas que aún existen
     for (const id of [...this.checkedLayers]) if (!doc.layers.some((l) => l.id === id)) this.checkedLayers.delete(id);
@@ -210,7 +245,15 @@ export class Panels {
     const multi = checked.length
       ? h(
           'div',
-          { class: 'grid-btns two' },
+          { class: 'grid-btns three' },
+          btn(`Agrupar ${checked.length} capa(s)`, async () => {
+            const ids = [...this.checkedLayers].filter((id) => this.doc.layers.some((l) => l.id === id));
+            if (!ids.length) return;
+            const n = await askText('Agrupar capas', `Grupo ${(this.doc.layerGroups || []).length + 1}`, { label: 'Nombre del grupo', validate: (v) => (v ? '' : 'Escribe un nombre.') });
+            if (!n) return;
+            this.checkedLayers.clear();
+            app.history.commit(groupLayers(this.doc, ids, n).doc);
+          }),
           btn(`Eliminar ${checked.length} capa(s)`, async () => {
             const ids = [...this.checkedLayers].filter((id) => this.doc.layers.some((l) => l.id === id));
             if (!ids.length) return;
@@ -227,7 +270,7 @@ export class Panels {
             this.render();
           }),
         )
-      : null;
+      : h('p', { class: 'hint' }, 'Marca varias capas con su casilla para agruparlas o eliminarlas juntas.');
     const add = h(
       'div',
       { class: `grid-btns${app.mode === 'gis' ? '' : ' one'}` },
@@ -278,7 +321,7 @@ export class Panels {
    * dedo). Se empieza a mover pasados unos píxeles, para no confundirlo con un
    * toque que activa o despliega la capa; los botones no arrastran.
    */
-  makeLayerDraggable(el, id) {
+  makeLayerDraggable(el, id, groupId = null) {
     const app = this.app;
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, input, select, textarea, label, .more')) return;
@@ -301,8 +344,17 @@ export class Panels {
           window.addEventListener('touchmove', stopScroll, { passive: false });
         }, 800);
       }
-      let target = null; // { id, above }
-      const rows = () => [...list.children].filter((r) => r !== el && r.dataset.layerId);
+      let target = null; // { id, above, group }
+      // al arrastrar un grupo, sus propias capas no son destino
+      const rows = () => [...list.children].filter((r) => r !== el && (r.dataset.layerId || r.dataset.groupId) && !(groupId && r.dataset.inGroup === groupId));
+      // destino según la fila: una capa lleva al grupo de esa capa; la cabecera de un grupo, encima (fuera) o dentro de él
+      const targetOf = (r, above) => {
+        if (r.dataset.groupId) {
+          const top = r.dataset.topLayer;
+          return above ? { id: top, above: true, group: null } : { id: top, above: true, group: r.dataset.groupId };
+        }
+        return { id: r.dataset.layerId, above, group: r.dataset.inGroup || null };
+      };
       const clearMarks = () => rows().forEach((r) => r.classList.remove('drop-above', 'drop-below'));
       const move = (ev) => {
         if (!armed) {
@@ -327,14 +379,14 @@ export class Panels {
         for (const r of rows()) {
           const b = r.getBoundingClientRect();
           if (ev.clientY < b.top + b.height / 2) {
-            target = { id: r.dataset.layerId, above: true };
+            target = targetOf(r, true);
             r.classList.add('drop-above');
             return;
           }
         }
         const last = rows().pop();
         if (last) {
-          target = { id: last.dataset.layerId, above: false };
+          target = last.dataset.groupId ? { id: last.dataset.bottomLayer, above: false, group: last.dataset.groupId } : targetOf(last, false);
           last.classList.add('drop-below');
         }
       };
@@ -363,7 +415,7 @@ export class Panels {
         el.addEventListener('click', eat, { capture: true, once: true });
         setTimeout(() => el.removeEventListener('click', eat, { capture: true }), 0);
         if (target) {
-          const next = moveLayerNextTo(this.doc, id, target.id, target.above);
+          const next = groupId ? moveGroupNextTo(this.doc, groupId, target.id, target.above) : moveLayerTo(this.doc, id, target.id, target.above, target.group);
           if (next !== this.doc) app.history.commit(next);
         }
       };
@@ -404,13 +456,13 @@ export class Panels {
         },
       },
       kindIcon,
-      ` ${l.name}`,
+      hlName(l.name, l.color),
       count,
     );
     const mark = h('input', {
       type: 'checkbox',
       class: 'layer-check',
-      title: 'Marcar para eliminar varias capas a la vez',
+      title: 'Marcar para agrupar o eliminar varias capas a la vez',
       onchange: (e) => {
         if (e.target.checked) this.checkedLayers.add(l.id);
         else this.checkedLayers.delete(l.id);
@@ -420,7 +472,7 @@ export class Panels {
     mark.checked = this.checkedLayers.has(l.id);
     const el = h(
       'div',
-      { class: `layer${active ? ' active' : ''}${hasSel ? ' has-sel' : ''}${mark.checked ? ' checked' : ''}`, style: `--lc:${layerColor(doc, l.id)}` },
+      { class: `layer${active ? ' active' : ''}${hasSel ? ' has-sel' : ''}${mark.checked ? ' checked' : ''}${l.group ? ' in-group' : ''}`, style: `--lc:${layerColor(doc, l.id)}` },
       mark,
       h('button', { class: `ico${l.visible ? '' : ' off'}`, title: 'Visible', html: l.visible ? LAYER_ICONS.eye : LAYER_ICONS.eyeOff, onclick: () => set({ visible: !l.visible }) }),
       h('button', { class: `ico${l.locked ? '' : ' off'}`, title: 'Bloqueo', html: l.locked ? LAYER_ICONS.lock : LAYER_ICONS.unlock, onclick: () => set({ locked: !l.locked }) }),
@@ -438,6 +490,7 @@ export class Panels {
         : null,
     );
     el.dataset.layerId = l.id;
+    if (l.group) el.dataset.inGroup = l.group;
     this.makeLayerDraggable(el, l.id);
     if (this.expanded.has(l.id)) {
       const more = h('div', { class: 'more' });
@@ -454,6 +507,7 @@ export class Panels {
           }),
         ),
         row('Fusión', select(BLEND_MODES, l.blend || 'normal', (v) => set({ blend: v }))),
+        row('Resaltar nombre', colorSwatches(l.color, (c) => set({ color: c }))),
       );
       if (l.kind === 'basemap') {
         more.append(row('Fuente', select(Object.fromEntries(Object.entries(BASEMAPS).map(([k, b]) => [k, b.label])), l.settings.source, (v) => set({ settings: { ...l.settings, source: v }, name: `Mapa base: ${BASEMAPS[v].label}` }))));
@@ -462,7 +516,7 @@ export class Panels {
       if (l.kind === 'vector') {
         actions.append(
           btn('Zoom a capa', () => app.zoomToShapes(l.items)),
-          app.mode === 'gis' && btn('Aplicar QML/QLR', () => app.applyQmlToLayer(l.id)),
+          ...(app.mode === 'gis' ? [btn('Aplicar QML/QLR', () => app.applyQmlToLayer(l.id))] : []),
           btn('Seleccionar todo', () => {
             app.history.silent({ ...this.doc, activeLayerId: l.id });
             app.editor.selectLayer(l.id);
@@ -478,6 +532,7 @@ export class Panels {
           }),
         );
       }
+      if (l.group) actions.append(btn('Sacar del grupo', () => app.history.commit(setLayerGroup(this.doc, l.id, null))));
       actions.append(
         btn('Duplicar', () => app.history.commit(duplicateLayer(this.doc, l.id))),
         btn('Eliminar', async () => {
@@ -486,6 +541,87 @@ export class Panels {
         }, 'danger'),
       );
       more.append(actions);
+      el.append(more);
+    }
+    return el;
+  }
+
+  /**
+   * Cabecera de un grupo de capas: flecha para plegar, ojo y candado que
+   * valen para todas sus capas, y nombre (resaltable con color). Tocar el
+   * nombre abre sus opciones; doble toque lo renombra.
+   */
+  groupRow(g, members, hasSel = false) {
+    const app = this.app;
+    const setGroup = (patch) => app.history.commit(updateGroup(this.doc, g.id, patch));
+    const setMembers = (patch) => {
+      const ids = new Set(members.map((m) => m.id));
+      app.history.commit({ ...this.doc, layers: this.doc.layers.map((l) => (ids.has(l.id) ? { ...l, ...patch } : l)) });
+    };
+    const anyVisible = members.some((m) => m.visible);
+    const allLocked = members.length > 0 && members.every((m) => m.locked);
+    const key = `group:${g.id}`;
+    const open = this.expanded.has(key);
+    const activeInside = members.some((m) => m.id === this.doc.activeLayerId);
+    const el = h(
+      'div',
+      { class: `layer group-row${activeInside ? ' active-inside' : ''}${hasSel ? ' has-sel' : ''}` },
+      h('button', {
+        class: `ico fold${g.collapsed ? '' : ' open'}`,
+        title: g.collapsed ? 'Desplegar el grupo' : 'Plegar el grupo',
+        html: LAYER_ICONS.right,
+        onclick: () => setGroup({ collapsed: !g.collapsed }),
+      }),
+      h('button', { class: `ico${anyVisible ? '' : ' off'}`, title: 'Visible (todas las capas del grupo)', html: anyVisible ? LAYER_ICONS.eye : LAYER_ICONS.eyeOff, onclick: () => setMembers({ visible: !anyVisible }) }),
+      h('button', { class: `ico${allLocked ? '' : ' off'}`, title: 'Bloqueo (todas las capas del grupo)', html: allLocked ? LAYER_ICONS.lock : LAYER_ICONS.unlock, onclick: () => setMembers({ locked: !allLocked }) }),
+      h(
+        'div',
+        {
+          class: 'name',
+          title: 'Toca para ver opciones; doble toque para renombrar',
+          onclick: () => {
+            if (open) this.expanded.delete(key);
+            else this.expanded.add(key);
+            this.render();
+          },
+          ondblclick: async () => {
+            const n = await askText('Renombrar grupo', g.name, { label: 'Nombre', validate: (v) => (v ? '' : 'Escribe un nombre.') });
+            if (n) setGroup({ name: n });
+          },
+        },
+        h('span', { class: 'kind-ico', html: LAYER_ICONS.folder }),
+        hlName(g.name, g.color),
+        h('small', {}, `(${members.length})`),
+      ),
+    );
+    el.dataset.groupId = g.id;
+    if (members.length) {
+      el.dataset.topLayer = members[0].id;
+      el.dataset.bottomLayer = members[members.length - 1].id;
+    }
+    this.makeLayerDraggable(el, null, g.id);
+    if (open) {
+      const more = h('div', { class: 'more' });
+      more.append(
+        row('Resaltar nombre', colorSwatches(g.color, (c) => setGroup({ color: c }))),
+        h(
+          'div',
+          { class: 'grid-btns' },
+          btn('Renombrar', async () => {
+            const n = await askText('Renombrar grupo', g.name, { label: 'Nombre', validate: (v) => (v ? '' : 'Escribe un nombre.') });
+            if (n) setGroup({ name: n });
+          }),
+          btn('Desagrupar', () => {
+            this.expanded.delete(key);
+            app.history.commit(ungroupLayers(this.doc, g.id));
+          }),
+          btn('Eliminar grupo', async () => {
+            const n = members.reduce((a, m) => a + (m.items?.length || 0), 0);
+            if (await askConfirm(`Se eliminará el grupo «${g.name}» con sus ${members.length} capa(s)${n ? ` y ${n} objeto(s)` : ''}. Se puede deshacer con Ctrl+Z.`, { title: 'Eliminar grupo', ok: 'Eliminar', danger: true }))
+              app.history.commit(removeLayers(this.doc, members.map((m) => m.id)));
+          }, 'danger'),
+        ),
+      );
       el.append(more);
     }
     return el;
