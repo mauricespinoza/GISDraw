@@ -49,6 +49,14 @@ export const BASEMAPS = {
     maxZoom: 16,
     attribution: 'Esri, USGS, NGA, NASA',
   },
+  // Capa de referencia con fondo transparente (PNG con alfa): se superpone a otras capas.
+  esri_places: {
+    label: 'Esri Topónimos y límites (transparente)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    maxZoom: 19,
+    overlay: true,
+    attribution: 'Esri (Boundaries & Places)',
+  },
   carto_light: {
     label: 'Carto claro',
     url: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',

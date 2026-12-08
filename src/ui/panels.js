@@ -273,7 +273,7 @@ export class Panels {
       : h('p', { class: 'hint' }, 'Marca varias capas con su casilla para agruparlas o eliminarlas juntas.');
     const add = h(
       'div',
-      { class: `grid-btns${app.mode === 'gis' ? '' : ' one'}` },
+      { class: `grid-btns${app.mode === 'gis' ? ' four' : ' one'}` },
       tip(btn('+ Capa', () => {
         const l = makeVectorLayer(`Capa ${doc.layers.filter((x) => x.kind === 'vector').length + 1}`);
         app.history.commit(addLayer(this.doc, l, this.doc.activeLayerId));
@@ -282,6 +282,11 @@ export class Panels {
         const l = makeRasterLayer('basemap', 'Mapa base: Esri satélite', { source: 'esri_imagery' });
         app.history.commit({ ...addLayer(this.doc, l), layers: [l, ...this.doc.layers] });
       }), 'Mapa base en línea (satélite, topográfico…), al fondo'),
+      app.mode === 'gis' && tip(btn('+ Nombres', () => {
+        // capa transparente de topónimos: va encima de todo lo demás
+        const l = makeRasterLayer('basemap', `Topónimos: ${BASEMAPS.esri_places.label}`, { source: 'esri_places' });
+        app.history.commit({ ...addLayer(this.doc, l), layers: [...this.doc.layers, l] });
+      }), 'Topónimos mundiales transparentes (Esri), sobre todas las capas'),
       app.mode === 'gis' && tip(btn('+ Relieve', () => {
         const l = makeRasterLayer('hillshade', 'Relieve sombreado', defaultHillshadeSettings());
         const layers = this.doc.layers.slice();
