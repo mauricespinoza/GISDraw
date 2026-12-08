@@ -57,6 +57,21 @@ export const BASEMAPS = {
     overlay: true,
     attribution: 'Esri (Boundaries & Places)',
   },
+  // Alternativa a Esri: topónimos de OpenStreetMap vía CARTO (PNG transparente)
+  carto_labels_light: {
+    label: 'CARTO Topónimos, texto oscuro (transparente)',
+    url: 'https://basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}.png',
+    maxZoom: 19,
+    overlay: true,
+    attribution: '© OpenStreetMap © CARTO',
+  },
+  carto_labels_dark: {
+    label: 'CARTO Topónimos, texto claro (transparente)',
+    url: 'https://basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
+    maxZoom: 19,
+    overlay: true,
+    attribution: '© OpenStreetMap © CARTO',
+  },
   carto_light: {
     label: 'Carto claro',
     url: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
