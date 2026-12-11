@@ -22,7 +22,7 @@ import { defaultStyle, esc, shapeToSvg, textToSvg } from '../style.js';
 import { renderLabels, labelText, hasLabelSource } from '../labels.js';
 import { classIndex, rendererLabel } from '../symbology.js';
 import { lonLatBBox } from '../raster/dem.js';
-import { PALETTES, paletteStops } from '../raster/hillshade.js';
+import { paletteDef, paletteStops } from '../raster/hillshade.js';
 import { makeNode, makePath, makePoint, walkShapes } from '../vector.js';
 import { xmlId } from '../io/illustrator.js';
 
@@ -559,11 +559,11 @@ export function northArrowSvg(cx, cy, rot, font, s = 1) {
  * lámina (`rasters.ranges`, si llegó) o el manual de la capa.
  */
 export function elevationLegend(doc, rasters = []) {
-  const l = [...doc.layers].reverse().find((x) => x.kind === 'hillshade' && x.visible && x.settings?.palette && x.settings.palette !== 'none' && PALETTES[x.settings.palette]);
+  const l = [...doc.layers].reverse().find((x) => x.kind === 'hillshade' && x.visible && x.settings?.palette && x.settings.palette !== 'none' && paletteDef(x.settings.palette, x.settings.customPalette).stops.length > 0);
   if (!l) return null;
   const s = l.settings;
   const range = rasters.ranges?.[l.id] || { min: s.min ?? 0, max: s.max ?? 4000 };
-  const stops = paletteStops(s.palette, range.min, range.max, s.paletteReverse);
+  const stops = paletteStops(s.palette, range.min, range.max, s.paletteReverse, s.customPalette);
   const gradient = `<linearGradient id="elevbar_grad" x1="0" y1="1" x2="0" y2="0">${stops.map(([f, c]) => `<stop offset="${r2(f)}" stop-color="${c}"/>`).join('')}</linearGradient>`;
   return { gradient, min: range.min, max: range.max, layer: l };
 }

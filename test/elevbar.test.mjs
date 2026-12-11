@@ -4,7 +4,7 @@
  *   node test/elevbar.test.mjs
  */
 
-import { PALETTES, paletteStops } from '../src/raster/hillshade.js';
+import { PALETTES, compose, customFrom, hexRgb, paletteDef, paletteLUT, paletteStops, rgbHex } from '../src/raster/hillshade.js';
 import { composeLayout, defaultLayout, elevationLegend } from '../src/layout/compose.js';
 import { makeRasterLayer, newDocument } from '../src/doc.js';
 
@@ -42,6 +42,24 @@ ok(/>6\D?140</.test(out.svg), 'cota máxima (con separador de miles)');
 ok(!composeLayout(doc, { ...L, elevbar: false }, []).svg.includes('elevbar'), 'desactivada no sale');
 const side = composeLayout(doc, { ...L, legend: true }, []);
 ok(side.svg.includes('data-el="elevbar"'), 'también con columna lateral');
+
+// paleta personalizada
+const cp = { abs: false, stops: [[1, 255, 0, 0], [0, 0, 0, 255]] };
+ok(paletteDef('custom', cp).stops[0][0] === 0, 'paradas ordenadas por posición');
+const lut = paletteLUT('custom', 0, 100, false, cp);
+ok(lut.lut[0] === 0 && lut.lut[2] === 255 && lut.lut[(lut.N - 1) * 3] === 255, 'azul abajo, rojo arriba');
+const abs = paletteLUT('custom', 0, 100, false, { abs: true, stops: [[0, 0, 0, 0], [50, 255, 255, 255]] });
+ok(abs.lut[(lut.N - 1) * 3] === 255, 'en metros: sobre 50 m ya es blanco');
+ok(paletteDef('custom', null).stops.length === 0, 'personalizada vacía = sin paleta');
+const copy = customFrom('elevation');
+ok(copy.stops.length === PALETTES.elevation.stops.length && copy.stops[0] !== PALETTES.elevation.stops[0], 'copia editable sin compartir arreglos');
+ok(rgbHex(...hexRgb('#1f6fb2')) === '#1f6fb2', 'hex ↔ rgb');
+const px = compose(new Float32Array([0, 100]), null, 2, 1, { palette: 'custom', customPalette: cp, paletteOpacity: 1, paletteBlend: 'normal' }, { min: 0, max: 100 });
+ok(px[2] === 255 && px[4] === 255 && px[6] === 0, 'el relieve se pinta con la paleta personalizada');
+const doc2 = newDocument();
+doc2.layers = [...doc2.layers, makeRasterLayer('hillshade', 'R', { palette: 'custom', customPalette: cp, min: 0, max: 10 })];
+const e2 = elevationLegend(doc2);
+ok(e2 && e2.gradient.includes('#0000ff') && e2.gradient.includes('#ff0000'), 'la barra de elevación usa la paleta personalizada');
 
 console.log(`elevbar: ${pass} ok, ${fail} fallos`);
 if (fail) process.exit(1);

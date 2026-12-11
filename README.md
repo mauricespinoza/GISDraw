@@ -486,7 +486,7 @@ Modelos de elevación gratuitos:
 Sombreado de Horn calculado **en UTM** (celdas cuadradas en metros, sin la
 distorsión de un DEM en grados), con azimut y altura de la luz, exageración,
 intensidad y modo **multidireccional**. Encima, una **paleta** (topo-batimetría
-ETOPO, batimetría GEBCO, hipsométrica, andina, **elevación verde-amarillo-rojo-blanco**, viridis, magma, espectral, solo
+ETOPO, batimetría GEBCO, hipsométrica, andina, **elevación verde-amarillo-rojo-blanco**, **personalizada**, viridis, magma, espectral, solo
 océano) mezclada por **multiplicar**, superponer, luz suave o trama, con su
 opacidad, rango automático o manual y opción de mar transparente. Ajustes de
 **brillo, contraste, gamma y saturación**. Exportable como GeoTIFF RGBA en
@@ -536,6 +536,8 @@ píxeles cubre más terreno, y Terrarium parte de ~30 m en tierra.
 **Imágenes en la vista normal**: con la herramienta Seleccionar, una capa de imagen raster **desbloqueada** (candado en la pestaña Capas; las capas raster nuevas vienen bloqueadas) se selecciona con un clic sobre ella, se arrastra para moverla y el cuadrito de su esquina inferior derecha la reescala (esquina superior izquierda fija). Es la misma posición que se usa en el layout y se deshace con Ctrl+Z. Una imagen que cubre toda la pantalla estorba al rectángulo de selección: vuelve a bloquearla cuando termines de ubicarla.
 
 **Imágenes pegadas en el layout**: un clic sobre una imagen (capa de imagen que no cubra todo el marco) la selecciona; se arrastra para moverla y el cuadrito de su esquina inferior derecha la reescala. La posición se guarda en la capa (se deshace con Ctrl+Z).
+
+**Paleta editable** (pestaña Relieve → Paleta de colores): «✎ Editar colores de esta paleta» copia la paleta elegida a «Personalizada (editable)» y muestra sus paradas, cada una con su posición —en % del rango mín.–máx. o, con la casilla, en metros— y su color. «＋ Parada» agrega una a medio camino del tramo más largo, ✕ la quita e «Invertir colores» da vuelta la rampa. La paleta queda guardada en la capa (y en el proyecto).
 
 **Barra de elevación**: panel Layout → Elementos → «Barra de elevación (paleta del relieve)». Dibuja la rampa de colores de la capa de relieve visible de más arriba, con título editable (p. ej. «Elevation m a.s.l.») y las cotas mínima, media y máxima del rango con que se pintó la lámina (el manual de la capa, o el automático de lo visible). Se mueve, escala, bloquea y elimina como el norte o la escala; sobre el mapa lleva placa blanca.
 
