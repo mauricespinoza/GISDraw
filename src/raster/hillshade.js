@@ -149,6 +149,27 @@ export const PALETTES = {
       [1, 255, 255, 255],
     ],
   },
+  elevation: {
+    label: 'Elevación (verde-amarillo-rojo-blanco)',
+    abs: false,
+    stops: [
+      [0, 150, 205, 175],
+      [0.08, 105, 175, 110],
+      [0.22, 175, 210, 120],
+      [0.36, 240, 225, 120],
+      [0.46, 232, 175, 80],
+      [0.56, 200, 98, 66],
+      [0.7, 155, 74, 60],
+      [0.84, 175, 145, 140],
+      [1, 255, 255, 255],
+    ],
+  },
+  custom: {
+    // las paradas viven en la capa: settings.customPalette = { abs, stops: [[pos, r, g, b], …] }
+    label: 'Personalizada (editable)',
+    abs: false,
+    stops: [],
+  },
   viridis: {
     label: 'Viridis',
     abs: false,
@@ -196,9 +217,52 @@ export const PALETTES = {
   },
 };
 
+/**
+ * La definición de una paleta: la de catálogo o, con `name === 'custom'`, la
+ * personalizada de la capa (`custom` = { abs, stops: [[pos, r, g, b], …] },
+ * pos en fracción 0..1 del rango o en metros si `abs`).
+ */
+export function paletteDef(name, custom = null) {
+  if (name === 'custom') {
+    const stops = (custom?.stops || [])
+      .filter((x) => Array.isArray(x) && x.length >= 4 && x.every((v) => Number.isFinite(+v)))
+      .map((x) => x.slice(0, 4).map(Number))
+      .sort((a, b) => a[0] - b[0]);
+    return { label: PALETTES.custom.label, abs: !!custom?.abs, stops };
+  }
+  return PALETTES[name] || PALETTES.none;
+}
+
+/** Copia editable de una paleta (para empezar a personalizarla desde una del catálogo). */
+export function customFrom(name, custom = null) {
+  const def = paletteDef(name, custom);
+  const stops = def.stops.length ? def.stops : [[0, 0, 0, 0], [1, 255, 255, 255]];
+  return { abs: !!def.abs, stops: stops.map((x) => [...x]) };
+}
+
+/** '#rrggbb' ↔ [r, g, b] */
+export const rgbHex = (r, g, b) => '#' + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+export const hexRgb = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+  const n = m ? parseInt(m[1], 16) : 0;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+/**
+ * Paradas de la paleta como [fracción 0..1 del rango, '#rrggbb'], para
+ * dibujar su barra de colores (leyenda de elevación del layout).
+ */
+export function paletteStops(name, min, max, reverse = false, custom = null) {
+  const { lut, N } = paletteLUT(name, min, max, reverse, custom);
+  const hex = (i) => '#' + [0, 1, 2].map((k) => lut[i * 3 + k].toString(16).padStart(2, '0')).join('');
+  const out = [];
+  for (let j = 0; j <= 16; j++) out.push([j / 16, hex(Math.round((j / 16) * (N - 1)))]);
+  return out;
+}
+
 /** Tabla de 1024 colores [r,g,b] para un rango [min, max]. */
-export function paletteLUT(name, min, max, reverse = false) {
-  const pal = PALETTES[name] || PALETTES.none;
+export function paletteLUT(name, min, max, reverse = false, custom = null) {
+  const pal = paletteDef(name, custom);
   const N = 1024;
   const lut = new Uint8ClampedArray(N * 3);
   if (!pal.stops.length) {
@@ -282,9 +346,9 @@ function blendChannel(mode, c, s) {
 export function compose(elev, shade, w, h, settings, range) {
   const st = { ...defaultHillshadeSettings(), ...settings };
   const out = new Uint8ClampedArray(w * h * 4);
-  const pal = PALETTES[st.palette] || PALETTES.none;
+  const pal = paletteDef(st.palette, st.customPalette);
   const usePalette = pal.stops.length > 0 && st.paletteOpacity > 0;
-  const { lut, min, max, N } = paletteLUT(st.palette, range.min, range.max, st.paletteReverse);
+  const { lut, min, max, N } = paletteLUT(st.palette, range.min, range.max, st.paletteReverse, st.customPalette);
   const span = Math.max(1e-9, max - min);
   const strength = st.shadeStrength;
   const alpha = st.paletteOpacity;

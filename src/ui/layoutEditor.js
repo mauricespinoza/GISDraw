@@ -607,7 +607,7 @@ export class LayoutEditor {
       this.app.panels?.render();
       return;
     }
-    const patch = { title: { showTitle: false }, legend: { legend: false }, north: { north: false }, scalebar: { scalebar: false }, scalenum: { scalenum: false }, info: { showInfo: false } }[name];
+    const patch = { title: { showTitle: false }, legend: { legend: false }, north: { north: false }, elevbar: { elevbar: false }, scalebar: { scalebar: false }, scalenum: { scalenum: false }, info: { showInfo: false } }[name];
     if (!patch) return;
     this.sel = null;
     this.set(patch);
@@ -757,6 +757,7 @@ export class LayoutEditor {
     v.cy = (ext.minY + ext.maxY) / 2;
     v.mpp = (ext.maxX - ext.minX) / wpx;
     const out = [];
+    out.ranges = {}; // rango de elevación con que se pintó cada relieve (barra de elevación)
     const encoding = []; // la codificación (PNG/JPEG) corre en paralelo y sin bloquear la interfaz
     let group = null;
     const flush = () => {
@@ -775,6 +776,7 @@ export class LayoutEditor {
       }
       const c = await this.rasterCanvas(l, v, signal);
       if (!c) continue;
+      if (c.elevRange) out.ranges[l.id] = c.elevRange;
       if (!group) {
         const canvas = document.createElement('canvas');
         canvas.width = wpx;
@@ -836,6 +838,7 @@ export class LayoutEditor {
       full.getContext('2d').putImageData(new ImageData(r.rgba, r.w, r.h), 0, 0);
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(full, PAD, PAD, r.w - 2 * PAD, r.h - 2 * PAD, 0, 0, v.w, v.h); // quita el margen de Horn
+      canvas.elevRange = r.range;
       return canvas;
     }
     return null;
@@ -1292,6 +1295,9 @@ export class LayoutEditor {
         check('Título', L.showTitle !== false, set('showTitle')),
         check('Datos (autor, fecha, sistema, notas, fuentes)', L.showInfo !== false, set('showInfo')),
         check('Norte (verdadero, con convergencia)', L.north, set('north')),
+        L.north && !g0.side ? check('Fondo blanco bajo el norte', !!L.northBg, set('northBg')) : null,
+        check('Barra de elevación (paleta del relieve)', !!L.elevbar, set('elevbar')),
+        L.elevbar ? row('Título barra', text(L.elevbarTitle ?? 'Elevación (m s.n.m.)', set('elevbarTitle'))) : null,
         check('Escala gráfica (barra)', L.scalebar, set('scalebar')),
         L.scalebar ? check('Fondo sólido bajo la escala gráfica', L.scalebarBg ?? !g0.side, set('scalebarBg')) : null,
         check('Escala numérica (1:…)', L.scalenum ?? L.scalebar, set('scalenum')),

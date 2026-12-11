@@ -15,7 +15,7 @@ import { ORNAMENTS, ORNAMENT_LIMITS, ornamentDefaults } from '../ornaments.js';
 import { PATTERNS, PATTERN_GROUPS, patternPreview } from '../patterns.js';
 import { BASEMAPS } from '../raster/basemap.js';
 import { DEM_SOURCES, OPENTOPO_TYPES } from '../raster/dem.js';
-import { PALETTES, defaultHillshadeSettings, paletteLUT } from '../raster/hillshade.js';
+import { PALETTES, customFrom, defaultHillshadeSettings, hexRgb, paletteLUT, rgbHex } from '../raster/hillshade.js';
 import { imageRect } from '../raster/rasterView.js';
 import { ADJUSTMENTS, PRESETS, adjustedHistogram, autoAdjustFor, comparing, isIdentity, normalizeAdjust, setCompare } from '../raster/imageAdjust.js';
 import { SAME_CRITERIA, align, arrange, distribute, group, moveToLayer, selectByAttribute, selectSame, reflectShapes, ungroup } from '../ops.js';
@@ -1489,13 +1489,58 @@ export class Panels {
 
     // barra de la paleta
     const range = s.rangeMode === 'manual' ? { min: s.min, max: s.max } : app.raster.lastRange || { min: -4000, max: 5000 };
-    const lut = paletteLUT(s.palette, range.min, range.max, s.paletteReverse);
+    const lut = paletteLUT(s.palette, range.min, range.max, s.paletteReverse, s.customPalette);
     const stops = [];
     for (let i = 0; i <= 10; i++) {
       const k = Math.round((i / 10) * (lut.N - 1)) * 3;
       stops.push(`rgb(${lut.lut[k]},${lut.lut[k + 1]},${lut.lut[k + 2]}) ${i * 10}%`);
     }
     const bar = h('div', { class: 'palette-bar', style: { background: `linear-gradient(90deg, ${stops.join(',')})` } });
+
+    // editor de la paleta personalizada: paradas (posición + color)
+    const custom = s.palette === 'custom' ? customFrom('custom', s.customPalette) : null;
+    const setStops = (stopsNext, abs = custom.abs) => set({ customPalette: { abs, stops: stopsNext.map((x) => [...x]).sort((a, b) => a[0] - b[0]) } });
+    const editor = custom
+      ? h(
+          'div',
+          { class: 'palette-editor' },
+          check('Posiciones en metros (si no, % del rango)', custom.abs, (v) =>
+            setStops(custom.stops.map(([p, r, g, b]) => [v ? Math.round(range.min + p * (range.max - range.min)) : +((p - range.min) / Math.max(1e-9, range.max - range.min)).toFixed(4), r, g, b]), v),
+          ),
+          ...custom.stops.map(([p, r, g, b], i) =>
+            row(
+              `Parada ${i + 1}`,
+              num(custom.abs ? p : +(p * 100).toFixed(2), (v) => {
+                const next = custom.stops.map((x) => [...x]);
+                next[i][0] = custom.abs ? v : v / 100;
+                setStops(next);
+              }, { step: custom.abs ? 50 : 1, width: 64 }),
+              h('span', { class: 'hint' }, custom.abs ? 'm' : '%'),
+              color(rgbHex(r, g, b), null, (hex) => {
+                const next = custom.stops.map((x) => [...x]);
+                next[i] = [next[i][0], ...hexRgb(hex)];
+                setStops(next);
+              }),
+              custom.stops.length > 2 ? btn('✕', () => setStops(custom.stops.filter((_, j) => j !== i)), 'sm') : null,
+            ),
+          ),
+          h(
+            'div',
+            { class: 'grid-btns two' },
+            btn('＋ Parada', () => {
+              // a medio camino del tramo más largo, con el color que ya tiene la paleta ahí
+              let k = 0;
+              for (let j = 1; j < custom.stops.length - 1; j++) if (custom.stops[j + 1][0] - custom.stops[j][0] > custom.stops[k + 1][0] - custom.stops[k][0]) k = j;
+              const a = custom.stops[k];
+              const b = custom.stops[k + 1];
+              const mid = [(a[0] + b[0]) / 2, ...[1, 2, 3].map((c) => Math.round((a[c] + b[c]) / 2))];
+              setStops([...custom.stops, mid]);
+            }),
+            btn('Invertir colores', () => setStops(custom.stops.map((x, j) => [x[0], ...custom.stops[custom.stops.length - 1 - j].slice(1)]))),
+          ),
+          h('p', { class: 'hint' }, 'Cada parada es una posición (en % del rango mín.–máx. o en metros) y su color; entre paradas los colores se mezclan. Se guarda con la capa y la usa la barra de elevación del layout.'),
+        )
+      : null;
 
     const srcSec = sec(
       'Modelo de elevación',
@@ -1528,8 +1573,12 @@ export class Panels {
       ),
       sec(
         'Paleta de colores',
-        row('Paleta', select(Object.fromEntries(Object.entries(PALETTES).map(([k, p]) => [k, p.label])), s.palette, (v) => set({ palette: v }))),
+        row('Paleta', select(Object.fromEntries(Object.entries(PALETTES).map(([k, p]) => [k, p.label])), s.palette, (v) =>
+          set(v === 'custom' && !s.customPalette?.stops?.length ? { palette: v, customPalette: customFrom(s.palette === 'none' ? 'elevation' : s.palette) } : { palette: v }),
+        )),
         row('', bar),
+        s.palette !== 'custom' && s.palette !== 'none' ? btn('✎ Editar colores de esta paleta', () => set({ palette: 'custom', customPalette: customFrom(s.palette) }), 'sm') : null,
+        editor,
         row('Mezcla', select({ multiply: 'Multiplicar', overlay: 'Superponer', 'soft-light': 'Luz suave', screen: 'Trama', normal: 'Normal' }, s.paletteBlend, (v) => set({ paletteBlend: v }))),
         row('Opacidad paleta', ...sl('paletteOpacity', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`)),
         check('Invertir paleta', s.paletteReverse, (v) => set({ paletteReverse: v })),

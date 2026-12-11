@@ -3,12 +3,14 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v96';
+export const APP_VERSION = 'v98';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v98', 'Relieve: paleta de colores editable. «✎ Editar colores de esta paleta» (o Paleta → Personalizada) copia la paleta elegida y muestra sus paradas: cada una con su posición (% del rango o metros) y su color; se agregan, quitan e invierten. Se guarda con la capa y la usa también la barra de elevación del layout. Layout: la flecha de norte va sin fondo (transparente); la placa blanca se activa con «Fondo blanco bajo el norte»'],
+  ['v97', 'Relieve: nueva paleta «Elevación (verde-amarillo-rojo-blanco)», la clásica de los mapas de relieve. Layout: elemento «Barra de elevación» con la rampa de colores de la capa de relieve, su título editable y las cotas mínima, media y máxima del rango usado; se mueve, escala y bloquea como el norte o la escala'],
   ['v96', 'Halo sin trazo: polígonos, líneas y puntos pueden llevar halo aunque no tengan trazo; rodea el relleno por fuera siguiendo su contorno (en líneas sigue la traza) y sale igual en pantalla, SVG, PDF e Illustrator'],
   ['v95', 'Capas: al seleccionar un objeto su capa pasa a ser la activa y lo que se dibuje después cae ahí (también al tocar una capa en el panel). Grupos de capas: marca varias capas y «Agrupar» para reunirlas en una carpeta que se pliega, se oculta y se bloquea entera, y se arrastra como bloque; el nombre de una capa o grupo se puede resaltar con un color'],
   ['v94', 'Geometría → Agrupar forma compuesta: dos o más objetos quedan como uno solo (se seleccionan y mueven juntos) con un único halo que envuelve el contorno exterior del conjunto, no cada forma por separado; color, ancho y opacidad del halo en Estilo, y «Liberar forma compuesta» devuelve las formas originales'],
