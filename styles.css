@@ -2428,3 +2428,9 @@ body {
   color: #a3341f;
   font-weight: 600;
 }
+
+.share-row {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}

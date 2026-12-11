@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v99';
+export const APP_VERSION = 'v100';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v100', 'Illustrator por WhatsApp: nuevo «Illustrator (.ai)» en el panel Layout y en Exportar, un .ai compatible con PDF que se abre con doble clic en Illustrator (todo editable) y viaja por WhatsApp o correo como documento. El script con capas se puede bajar también «en .zip», porque un .jsx suelto es texto y WhatsApp lo intenta mandar como mensaje y el correo lo bloquea. En tablet y teléfono, «Preparar para WhatsApp…» y luego «Enviar…» abre la hoja de compartir del sistema con el archivo. Al exportar se muestra el tamaño del archivo, y el PDF y el .ai salen comprimidos (pesan menos)'],
   ['v99', 'Exportar a JPG: botón «JPG» en el panel Layout (junto a PDF, SVG y PNG) con «Calidad JPG (%)» ajustable, y en el menú Exportar «JPG de la lámina del layout» e «Imagen JPG de la vista». El JPG sale siempre con fondo blanco (no tiene transparencia) y guarda los dpi de la lámina'],
   ['v98', 'Relieve: paleta de colores editable. «✎ Editar colores de esta paleta» (o Paleta → Personalizada) copia la paleta elegida y muestra sus paradas: cada una con su posición (% del rango o metros) y su color; se agregan, quitan e invierten. Se guarda con la capa y la usa también la barra de elevación del layout. Layout: la flecha de norte va sin fondo (transparente); la placa blanca se activa con «Fondo blanco bajo el norte»'],
   ['v97', 'Relieve: nueva paleta «Elevación (verde-amarillo-rojo-blanco)», la clásica de los mapas de relieve. Layout: elemento «Barra de elevación» con la rampa de colores de la capa de relieve, su título editable y las cotas mínima, media y máxima del rango usado; se mueve, escala y bloquea como el norte o la escala'],
