@@ -1175,8 +1175,10 @@ class App {
       gis && item('GeoJSON de la capa activa (UTM 19S)', () => this.exportGeoJSON(false)),
       item('Illustrator con capas (.jsx, lámina del layout)', () => this.layout.exportAs('jsx')),
       item('SVG de la lámina con capas (Illustrator, Inkscape)', () => this.layout.exportAs('svg')),
+      item('JPG de la lámina del layout (fondo blanco)', () => this.layout.exportAs('jpg').catch((e) => this.message(e.message, 6000))),
       item('Imagen (PNG, JPG, TIFF, WebP) con dpi a elección…', () => this.exportImageDialog()),
       item('Imagen PNG de la vista (tal como se ve)', () => this.exportView('png')),
+      item('Imagen JPG de la vista (tal como se ve, fondo blanco)', () => this.exportView('jpg')),
       item('SVG de la vista (vectorial)', () => this.exportView('svg')),
       h('div', { class: 'mh' }, 'Vista'),
       item(`Rueda del mouse: ${this.settings.wheelMode === 'pan' ? 'desplaza (Ctrl/Alt = zoom) → cambiar a zoom' : 'zoom → cambiar a desplazar'}`, () => {
@@ -1189,7 +1191,7 @@ class App {
       }),
       gis && item('Ir a coordenadas…', () => this.gotoCoords()),
       item(`Cambiar a modo ${this.mode === 'gis' ? MODES.canvas : MODES.gis}`, () => this.setMode(this.mode === 'gis' ? 'canvas' : 'gis')),
-      item('Layout de impresión (PDF / SVG / PNG)…', () => this.showPanel('layout')),
+      item('Layout de impresión (PDF / SVG / PNG / JPG)…', () => this.showPanel('layout')),
       item('Zoom a todo el dibujo', () => this.zoomToShapes(allTopShapes(this.history.doc).map((x) => x.shape))),
       item(`Atajos, gestos y versión (${APP_VERSION})…`, () => this.toggleHelp(true)),
       item('Acerca de la app…', () => {
@@ -3749,7 +3751,7 @@ class App {
     download(new Blob([buf], { type: 'image/tiff' }), 'relieve_utm19s.tif');
   }
 
-  /** Vista actual a PNG (raster compuesto) o SVG (vectores + rasters incrustados). */
+  /** Vista actual a PNG / JPG (raster compuesto) o SVG (vectores + rasters incrustados). */
   /**
    * Exportar imagen: PNG, JPG, TIFF o WebP, de la hoja del lienzo (Canvas), de todo lo dibujado o de la
    * vista, a 72–1200 dpi. El tamaño de papel sale de la escala de referencia (1 mm de papel = refScale/1000 m).
@@ -3877,6 +3879,12 @@ class App {
         await img.decode();
         ctx.drawImage(img, 0, 0, out.width, out.height);
       }
+    }
+    if (kind === 'jpg') {
+      // el lienzo ya lleva fondo blanco: el JPG no tiene transparencia
+      const q = Math.max(10, Math.min(100, Number(this.settings.imageExport?.quality) || 92));
+      out.toBlob((b) => download(b, 'vista.jpg', 'image/jpeg'), 'image/jpeg', q / 100);
+      return;
     }
     out.toBlob((b) => download(b, 'vista.png'), 'image/png');
   }

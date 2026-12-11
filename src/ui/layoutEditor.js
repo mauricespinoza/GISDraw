@@ -1,6 +1,6 @@
 /**
  * Editor de layout: vista previa de la lámina sobre el área del mapa,
- * controles en el panel y exportación a SVG, PDF y PNG.
+ * controles en el panel y exportación a SVG, PDF, PNG y JPG.
  *
  * Las capas raster se repintan para el marco exacto del layout: el relieve se
  * recalcula a la resolución de salida (no es una captura de pantalla
@@ -27,7 +27,7 @@ import { download } from '../io/store.js';
 import { askConfirm, askText } from './dialog.js';
 import { loadScript } from '../io/loader.js';
 import { isGisLayer } from '../mode.js';
-import { mmToPx, pngWithDpi, rasterGridSize, rasterizeSvg, sizeProblem } from '../io/imageExport.js';
+import { jpegWithDpi, jpgQuality, mmToPx, pngWithDpi, rasterGridSize, rasterizeSvg, sizeProblem } from '../io/imageExport.js';
 
 /** Codifica un canvas a data URL sin bloquear: toBlob (PNG, o JPEG si es opaco) y lectura asíncrona. */
 function encodeCanvas(canvas, opaque) {
@@ -1177,15 +1177,19 @@ export class LayoutEditor {
       download(illustratorJsx(built, { title: L.title || 'Mapa' }), `${name}_illustrator.jsx`, 'text/plain');
       this.app.message('Script de Illustrator descargado: en Illustrator, Archivo → Scripts → Otro script… y elige el archivo. Crea una capa por cada capa de la lámina.', 9000);
       return;
-    } else if (kind === 'png') {
+    } else if (kind === 'png' || kind === 'jpg') {
       const wPx = mmToPx(geometry.W, L.dpi);
       const hPx = mmToPx(geometry.H, L.dpi);
       const tooBig = sizeProblem(wPx, hPx);
       if (tooBig) throw new Error(tooBig);
-      const canvas = await rasterizeSvg(svg, wPx, hPx);
-      const raw = await new Promise((res) => canvas.toBlob(res, 'image/png'));
-      if (!raw) throw new Error('No se pudo codificar la imagen PNG');
-      download(new Blob([pngWithDpi(new Uint8Array(await raw.arrayBuffer()), L.dpi)], { type: 'image/png' }), `${name}.png`, 'image/png');
+      // fondo blanco siempre: el JPG no tiene transparencia (y el PNG de la lámina sale opaco como el papel)
+      const canvas = await rasterizeSvg(svg, wPx, hPx, { background: '#ffffff' });
+      const jpg = kind === 'jpg';
+      const mime = jpg ? 'image/jpeg' : 'image/png';
+      const raw = await new Promise((res) => canvas.toBlob(res, mime, jpg ? jpgQuality(L) / 100 : undefined));
+      if (!raw || raw.type !== mime) throw new Error(`No se pudo codificar la imagen ${kind.toUpperCase()}`);
+      const bytes = new Uint8Array(await raw.arrayBuffer());
+      download(new Blob([jpg ? jpegWithDpi(bytes, L.dpi) : pngWithDpi(bytes, L.dpi)], { type: mime }), `${name}.${kind}`, mime);
     } else if (kind === 'pdf') {
       await loadScript('vendor/jspdf.umd.min.js');
       await loadScript('vendor/svg2pdf.umd.min.js');
@@ -1315,11 +1319,14 @@ export class LayoutEditor {
         row('Vista previa', select({ auto: 'Automática (sigue a la pantalla)', 96: 'Rápida (96 dpi)', 150: 'Nítida (150 dpi)', 250: 'Alta (250 dpi)', 400: 'Muy alta (400 dpi)', 600: 'Máxima (600 dpi, lenta)' }, String(L.previewDpi || 'auto'), (x) => this.set({ previewDpi: x === 'auto' ? 'auto' : Number(x) }))),
         h(
           'div',
-          { class: 'grid-btns' },
+          { class: 'grid-btns four' },
           btn('PDF', () => this.exportAs('pdf').catch((e) => this.app.message(e.message, 6000)), 'primary'),
           btn('SVG', () => this.exportAs('svg').catch((e) => this.app.message(e.message, 6000))),
           btn('PNG', () => this.exportAs('png').catch((e) => this.app.message(e.message, 6000))),
+          btn('JPG', () => this.exportAs('jpg').catch((e) => this.app.message(e.message, 6000))),
         ),
+        row('Calidad JPG (%)', num(jpgQuality(L), (x) => this.set({ jpgQuality: jpgQuality({ jpgQuality: x }) }), { step: 1, min: 10, max: 100, slide: [10, 100] })),
+        h('p', { class: 'hint' }, 'El JPG pesa mucho menos que el PNG pero no tiene transparencia: sale con fondo blanco. 90–95 % casi no se distingue del original; bajo 75 % se notan artefactos en textos y líneas finas.'),
         btn('Illustrator con capas (.jsx)', () => this.exportAs('jsx').catch((e) => this.app.message(e.message, 6000)), 'primary'),
         h('p', { class: 'hint' }, 'El SVG lleva un grupo con nombre por cada capa de la lámina. El script .jsx (Archivo → Scripts → Otro script… en Illustrator) arma el documento con una capa real de Illustrator por cada una: capas del mapa, etiquetas, grilla, marco, título, leyenda…'),
         btn('Actualizar vista previa', () => this.schedule(0)),

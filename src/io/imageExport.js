@@ -58,6 +58,12 @@ export function svgAtPixelSize(svg, wPx, hPx) {
  * `background`: color de fondo, o null para dejarlo transparente.
  * @returns {Promise<HTMLCanvasElement>}
  */
+/** Calidad JPG (campo jpgQuality de la lámina) (10–100 %, 92 por omisión). */
+export const jpgQuality = (L) => {
+  const q = Math.round(Number(L?.jpgQuality));
+  return Number.isFinite(q) && q > 0 ? Math.max(10, Math.min(100, q)) : 92;
+};
+
 export async function rasterizeSvg(svg, wPx, hPx, { background = '#ffffff', willReadFrequently = false } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = wPx;

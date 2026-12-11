@@ -4,7 +4,7 @@
  *   node test/imageexport.test.mjs
  */
 
-import { buildTiff, jpegWithDpi, mmToPx, pngWithDpi, rasterGridSize, sizeProblem, svgAtPixelSize } from '../src/io/imageExport.js';
+import { buildTiff, jpegWithDpi, jpgQuality, mmToPx, pngWithDpi, rasterGridSize, sizeProblem, svgAtPixelSize } from '../src/io/imageExport.js';
 
 let pass = 0;
 let fail = 0;
@@ -16,6 +16,8 @@ function ok(cond, msg) {
   }
 }
 
+ok(jpgQuality({}) === 92 && jpgQuality(undefined) === 92 && jpgQuality({ jpgQuality: 'x' }) === 92, 'calidad JPG por omisión 92 %');
+ok(jpgQuality({ jpgQuality: 5 }) === 10 && jpgQuality({ jpgQuality: 250 }) === 100 && jpgQuality({ jpgQuality: 80.4 }) === 80, 'calidad JPG acotada a 10–100 %');
 ok(mmToPx(210, 300) === 2480 && mmToPx(297, 300) === 3508, 'A4 a 300 dpi = 2480 × 3508 px');
 ok(mmToPx(25.4, 96) === 96 && mmToPx(0.001, 72) === 1, 'conversión mm → px y mínimo de 1 px');
 ok(sizeProblem(2480, 3508) === '' && sizeProblem(20000, 100) !== '' && sizeProblem(12000, 12000) !== '', 'límites de tamaño');
