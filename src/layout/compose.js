@@ -58,6 +58,7 @@ export function defaultLayout(doc, view) {
     gridLabelSize: 6, // pt
     zebra: true,
     north: true,
+    northBg: false, // placa blanca bajo el norte cuando va sobre el mapa (por defecto transparente)
     elevbar: false, // barra de colores de la paleta del relieve (leyenda de elevación)
     elevbarTitle: 'Elevación (m s.n.m.)',
     scalebar: true, // escala gráfica (barra)
@@ -340,7 +341,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     const bx = g.fx + 4;
     const by = g.fy + g.fh - 22;
     const plate = (x, y, w, h) => `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}" fill="#fff" fill-opacity="0.85" stroke="#000" stroke-width="0.2"/>`;
-    if (L.north) element('north', 'Norte', plate(bx - 2, by - 2, 16, 20) + northArrowSvg(bx + 7, by + 8, centerRot, font, 0.8));
+    if (L.north) element('north', 'Norte', (L.northBg ? plate(bx - 2, by - 2, 16, 20) : '') + northArrowSvg(bx + 7, by + 8, centerRot, font, 0.8));
     const sw = Math.min(80, g.fw - 30);
     const sp1 = scaleBarSpec(L.scale, sw);
     if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx + 20, by + 8, sw, font, scaleBg(L, 'scalebarBg', true, sp1, bx + 20, by + 8)));

@@ -1295,6 +1295,7 @@ export class LayoutEditor {
         check('Título', L.showTitle !== false, set('showTitle')),
         check('Datos (autor, fecha, sistema, notas, fuentes)', L.showInfo !== false, set('showInfo')),
         check('Norte (verdadero, con convergencia)', L.north, set('north')),
+        L.north && !g0.side ? check('Fondo blanco bajo el norte', !!L.northBg, set('northBg')) : null,
         check('Barra de elevación (paleta del relieve)', !!L.elevbar, set('elevbar')),
         L.elevbar ? row('Título barra', text(L.elevbarTitle ?? 'Elevación (m s.n.m.)', set('elevbarTitle'))) : null,
         check('Escala gráfica (barra)', L.scalebar, set('scalebar')),

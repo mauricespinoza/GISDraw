@@ -43,6 +43,11 @@ ok(!composeLayout(doc, { ...L, elevbar: false }, []).svg.includes('elevbar'), 'd
 const side = composeLayout(doc, { ...L, legend: true }, []);
 ok(side.svg.includes('data-el="elevbar"'), 'también con columna lateral');
 
+// norte sin fondo por defecto
+const nb = (o) => composeLayout(doc, { ...L, ...o }, []).svg.match(/data-el="north"[^]*?<\/g><\/g>/)?.[0] || '';
+ok(nb({}).includes('<path') && !nb({}).includes('<rect'), 'el norte va sin placa por defecto');
+ok(nb({ northBg: true }).includes('<rect'), 'con northBg lleva placa blanca');
+
 // paleta personalizada
 const cp = { abs: false, stops: [[1, 255, 0, 0], [0, 0, 0, 255]] };
 ok(paletteDef('custom', cp).stops[0][0] === 0, 'paradas ordenadas por posición');
