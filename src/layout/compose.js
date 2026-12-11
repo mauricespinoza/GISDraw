@@ -22,6 +22,7 @@ import { defaultStyle, esc, shapeToSvg, textToSvg } from '../style.js';
 import { renderLabels, labelText, hasLabelSource } from '../labels.js';
 import { classIndex, rendererLabel } from '../symbology.js';
 import { lonLatBBox } from '../raster/dem.js';
+import { PALETTES, paletteStops } from '../raster/hillshade.js';
 import { makeNode, makePath, makePoint, walkShapes } from '../vector.js';
 import { xmlId } from '../io/illustrator.js';
 
@@ -57,6 +58,8 @@ export function defaultLayout(doc, view) {
     gridLabelSize: 6, // pt
     zebra: true,
     north: true,
+    elevbar: false, // barra de colores de la paleta del relieve (leyenda de elevación)
+    elevbarTitle: 'Elevación (m s.n.m.)',
     scalebar: true, // escala gráfica (barra)
     scalenum: true, // escala numérica (1:25.000)
     scalebarBg: null, // fondo sólido de la escala gráfica: null = automático (solo si va sobre el mapa)
@@ -320,6 +323,8 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
   // ---- leyenda, norte, escala y datos: columna lateral, o dentro del marco si no hay leyenda
   const sideX = g.W - L.margin - g.side;
   const centerRot = northRotation(L.center[0], L.center[1]);
+  const elev = L.elevbar ? elevationLegend(doc, rasters) : null;
+  if (elev) defs.push(elev.gradient);
   const info = (x, y, w) => (L.showInfo !== false ? infoSvg(L, x, y, w, centerRot, attribution, font) : '');
   if (g.side) {
     if (L.legend) element('legend', 'Leyenda', legendSvg(doc, vectors, L, sideX, g.fy, g.side, g.fy + g.fh - 52, font, f).svg);
@@ -330,6 +335,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx0, blockY + 6, g.side - 24, font, scaleBg(L, 'scalebarBg', false, sp0, bx0, blockY + 6)));
     if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx0 + sp0.mm / 2, blockY + 4.6, font, scaleBg(L, 'scalenumBg', false, sp0, bx0 + sp0.mm / 2, blockY + 4.6, true)));
     element('info', 'Datos', info(sideX, blockY + 26, g.side));
+    if (elev) element('elevbar', 'Barra de elevación', elevBarSvg(L, elev, sideX + 2, blockY - 46, font, false));
   } else {
     const bx = g.fx + 4;
     const by = g.fy + g.fh - 22;
@@ -339,6 +345,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     const sp1 = scaleBarSpec(L.scale, sw);
     if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx + 20, by + 8, sw, font, scaleBg(L, 'scalebarBg', true, sp1, bx + 20, by + 8)));
     if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx + 20 + sp1.mm / 2, by + 3.5, font, scaleBg(L, 'scalenumBg', true, sp1, bx + 20 + sp1.mm / 2, by + 3.5, true)));
+    if (elev) element('elevbar', 'Barra de elevación', elevBarSvg(L, elev, bx - 2, by - 46, font, true));
     element('info', 'Datos', L.showInfo !== false ? `<text x="${r2(g.fx)}" y="${r2(g.H - L.margin + 4)}" font-family="${font}" font-size="2.2" fill="#374151">${esc(crsNote(centerRot))}${attribution ? ` · ${esc(attribution)}` : ''}</text>` : '');
   }
 
@@ -544,6 +551,42 @@ function bisect(f, a, b) {
 
 export function northArrowSvg(cx, cy, rot, font, s = 1) {
   return `<g transform="translate(${r2(cx)} ${r2(cy)}) rotate(${r2(rot)}) scale(${s})"><path d="M0 -9 L3.2 4 L0 2.2 Z" fill="#000"/><path d="M0 -9 L-3.2 4 L0 2.2 Z" fill="#fff" stroke="#000" stroke-width="0.3"/><text x="0" y="-10.5" font-family="${font}" font-size="4" font-weight="700" text-anchor="middle">N</text></g>`;
+}
+
+/**
+ * La paleta y el rango de la capa de relieve visible de más arriba (con
+ * paleta), para la barra de elevación. El rango es el que se usó al pintar la
+ * lámina (`rasters.ranges`, si llegó) o el manual de la capa.
+ */
+export function elevationLegend(doc, rasters = []) {
+  const l = [...doc.layers].reverse().find((x) => x.kind === 'hillshade' && x.visible && x.settings?.palette && x.settings.palette !== 'none' && PALETTES[x.settings.palette]);
+  if (!l) return null;
+  const s = l.settings;
+  const range = rasters.ranges?.[l.id] || { min: s.min ?? 0, max: s.max ?? 4000 };
+  const stops = paletteStops(s.palette, range.min, range.max, s.paletteReverse);
+  const gradient = `<linearGradient id="elevbar_grad" x1="0" y1="1" x2="0" y2="0">${stops.map(([f, c]) => `<stop offset="${r2(f)}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+  return { gradient, min: range.min, max: range.max, layer: l };
+}
+
+/** Barra de elevación: título, rampa vertical (máx. arriba) y cotas; con placa blanca si va sobre el mapa. */
+export function elevBarSvg(L, elev, x, y, font, plate) {
+  const bw = 5;
+  const bh = 28;
+  const title = esc(L.elevbarTitle ?? 'Elevación (m s.n.m.)');
+  const fmt = (v) => fmtThousands(Math.round(v));
+  const tx = x + 2;
+  const by = y + 6;
+  const mid = (elev.min + elev.max) / 2;
+  const tick = (v, yy) => `<path d="M${r2(tx + bw)} ${r2(yy)}h1" stroke="#000" stroke-width="0.2"/><text x="${r2(tx + bw + 1.8)}" y="${r2(yy + 0.9)}" font-family="${font}" font-size="2.6">${fmt(v)}</text>`;
+  const w = Math.max(24, title.length * 1.45 + 4);
+  return (
+    `<g>` +
+    (plate ? `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(bh + 9)}" fill="#fff" fill-opacity="0.85" stroke="#000" stroke-width="0.2"/>` : '') +
+    `<text x="${r2(tx)}" y="${r2(y + 3.8)}" font-family="${font}" font-size="2.6" font-weight="700">${title}</text>` +
+    `<rect x="${r2(tx)}" y="${r2(by)}" width="${bw}" height="${bh}" fill="url(#elevbar_grad)" stroke="#000" stroke-width="0.2"/>` +
+    tick(elev.max, by) + tick(mid, by + bh / 2) + tick(elev.min, by + bh) +
+    `</g>`
+  );
 }
 
 /** Fondo sólido de la escala (rectángulo) o '' si no se pidió; `auto` = valor por omisión cuando el ajuste es null. */

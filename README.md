@@ -62,6 +62,7 @@ node test/split.test.mjs      # Split de líneas y polígonos (toque o arrastre)
 node test/deform.test.mjs     # Deform y Drag: gradiente, alcance, subdivisión y nodos compartidos
 node test/freeze.test.mjs     # Freeze node: nodos fijos ante transformaciones y límite de Deform, Drag y Suavizar
 node test/imageexport.test.mjs # exportar imagen: TIFF, dpi en PNG/JPEG y límites de tamaño
+node test/elevbar.test.mjs   # paleta «Elevación» y barra de elevación del layout
 node test/smoothtopo.test.mjs # suavizado por arcos: nodos compartidos, sin perder el cierre
 node test/project.test.mjs   # proyecto .gisdrawer autocontenido (imágenes incrustadas)
 node test/transform.test.mjs # Transformar (mover/rotar/escalar exactos) y lectura de coordenadas
@@ -485,7 +486,7 @@ Modelos de elevación gratuitos:
 Sombreado de Horn calculado **en UTM** (celdas cuadradas en metros, sin la
 distorsión de un DEM en grados), con azimut y altura de la luz, exageración,
 intensidad y modo **multidireccional**. Encima, una **paleta** (topo-batimetría
-ETOPO, batimetría GEBCO, hipsométrica, andina, viridis, magma, espectral, solo
+ETOPO, batimetría GEBCO, hipsométrica, andina, **elevación verde-amarillo-rojo-blanco**, viridis, magma, espectral, solo
 océano) mezclada por **multiplicar**, superponer, luz suave o trama, con su
 opacidad, rango automático o manual y opción de mar transparente. Ajustes de
 **brillo, contraste, gamma y saturación**. Exportable como GeoTIFF RGBA en
@@ -535,6 +536,8 @@ píxeles cubre más terreno, y Terrarium parte de ~30 m en tierra.
 **Imágenes en la vista normal**: con la herramienta Seleccionar, una capa de imagen raster **desbloqueada** (candado en la pestaña Capas; las capas raster nuevas vienen bloqueadas) se selecciona con un clic sobre ella, se arrastra para moverla y el cuadrito de su esquina inferior derecha la reescala (esquina superior izquierda fija). Es la misma posición que se usa en el layout y se deshace con Ctrl+Z. Una imagen que cubre toda la pantalla estorba al rectángulo de selección: vuelve a bloquearla cuando termines de ubicarla.
 
 **Imágenes pegadas en el layout**: un clic sobre una imagen (capa de imagen que no cubra todo el marco) la selecciona; se arrastra para moverla y el cuadrito de su esquina inferior derecha la reescala. La posición se guarda en la capa (se deshace con Ctrl+Z).
+
+**Barra de elevación**: panel Layout → Elementos → «Barra de elevación (paleta del relieve)». Dibuja la rampa de colores de la capa de relieve visible de más arriba, con título editable (p. ej. «Elevation m a.s.l.») y las cotas mínima, media y máxima del rango con que se pintó la lámina (el manual de la capa, o el automático de lo visible). Se mueve, escala, bloquea y elimina como el norte o la escala; sobre el mapa lleva placa blanca.
 
 **Escalas**: la escala gráfica (barra) y la numérica («Escala 1:25.000») son dos elementos independientes; cada uno puede llevar un fondo sólido del color que elijas (panel Layout → Elementos).
 

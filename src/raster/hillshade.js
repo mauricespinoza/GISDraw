@@ -149,6 +149,21 @@ export const PALETTES = {
       [1, 255, 255, 255],
     ],
   },
+  elevation: {
+    label: 'Elevación (verde-amarillo-rojo-blanco)',
+    abs: false,
+    stops: [
+      [0, 150, 205, 175],
+      [0.08, 105, 175, 110],
+      [0.22, 175, 210, 120],
+      [0.36, 240, 225, 120],
+      [0.46, 232, 175, 80],
+      [0.56, 200, 98, 66],
+      [0.7, 155, 74, 60],
+      [0.84, 175, 145, 140],
+      [1, 255, 255, 255],
+    ],
+  },
   viridis: {
     label: 'Viridis',
     abs: false,
@@ -195,6 +210,18 @@ export const PALETTES = {
     ],
   },
 };
+
+/**
+ * Paradas de la paleta como [fracción 0..1 del rango, '#rrggbb'], para
+ * dibujar su barra de colores (leyenda de elevación del layout).
+ */
+export function paletteStops(name, min, max, reverse = false) {
+  const { lut, N } = paletteLUT(name, min, max, reverse);
+  const hex = (i) => '#' + [0, 1, 2].map((k) => lut[i * 3 + k].toString(16).padStart(2, '0')).join('');
+  const out = [];
+  for (let j = 0; j <= 16; j++) out.push([j / 16, hex(Math.round((j / 16) * (N - 1)))]);
+  return out;
+}
 
 /** Tabla de 1024 colores [r,g,b] para un rango [min, max]. */
 export function paletteLUT(name, min, max, reverse = false) {
