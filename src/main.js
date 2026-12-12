@@ -1071,52 +1071,35 @@ class App {
       fmt: (v) => (this.mode === 'gis' ? Math.round(v).toLocaleString('es-CL') : String(Math.round(v))),
       oninput: zoomTo,
     });
-    const menu = $('menu-file');
-    $('btn-file').onclick = (e) => {
-      e.stopPropagation();
-      if (!menu.hidden) {
-        menu.hidden = true;
-        return;
-      }
-      const r = e.currentTarget.getBoundingClientRect();
-      menu.style.left = `${r.left}px`;
-      menu.style.top = `${r.bottom + 4}px`;
-      menu.replaceChildren(...this.fileMenuItems());
-      menu.hidden = false;
-    };
-    const geomMenu = $('menu-geom');
-    $('btn-geom').onclick = (e) => {
-      e.stopPropagation();
-      if (!geomMenu.hidden) {
-        geomMenu.hidden = true;
-        return;
-      }
-      menu.hidden = true;
-      const r = e.currentTarget.getBoundingClientRect();
-      geomMenu.style.left = `${r.left}px`;
-      geomMenu.style.top = `${r.bottom + 4}px`;
-      geomMenu.replaceChildren(...this.geomMenuItems());
-      geomMenu.hidden = false;
-    };
-    const selMenu = $('menu-select');
-    $('btn-select').onclick = (e) => {
-      e.stopPropagation();
-      if (!selMenu.hidden) {
-        selMenu.hidden = true;
-        return;
-      }
-      menu.hidden = true;
-      geomMenu.hidden = true;
-      const r = e.currentTarget.getBoundingClientRect();
-      selMenu.style.left = `${r.left}px`;
-      selMenu.style.top = `${r.bottom + 4}px`;
-      selMenu.replaceChildren(...this.selectMenuItems());
-      selMenu.hidden = false;
-    };
+    // menús desplegables de la barra: Archivo, Importar, Exportar, Geometría, Selección y Opciones (engranaje)
+    const menus = [
+      ['btn-file', 'menu-file', () => this.fileMenuItems()],
+      ['btn-import', 'menu-import', () => this.importMenuItems()],
+      ['btn-export', 'menu-export', () => this.exportMenuItems()],
+      ['btn-geom', 'menu-geom', () => this.geomMenuItems()],
+      ['btn-select', 'menu-select', () => this.selectMenuItems()],
+      ['btn-settings', 'menu-settings', () => this.settingsMenuItems()],
+    ].map(([b, m, items]) => ({ btn: $(b), menu: $(m), items }));
+    for (const m of menus) {
+      m.btn.onclick = (e) => {
+        e.stopPropagation();
+        if (!m.menu.hidden) {
+          m.menu.hidden = true;
+          return;
+        }
+        for (const o of menus) o.menu.hidden = true;
+        const r = e.currentTarget.getBoundingClientRect();
+        m.menu.replaceChildren(...m.items());
+        m.menu.style.top = `${r.bottom + 4}px`;
+        // se mide en x = 0 (un fixed pegado al borde se angosta) y no se deja salir por la derecha (el engranaje está al final de la barra)
+        m.menu.style.left = '0px';
+        m.menu.hidden = false;
+        const w = m.menu.offsetWidth;
+        m.menu.style.left = `${Math.max(6, Math.min(r.left, window.innerWidth - w - 6))}px`;
+      };
+    }
     document.addEventListener('pointerdown', (e) => {
-      if (!menu.hidden && !menu.contains(e.target) && e.target.id !== 'btn-file') menu.hidden = true;
-      if (!geomMenu.hidden && !geomMenu.contains(e.target) && e.target.id !== 'btn-geom') geomMenu.hidden = true;
-      if (!selMenu.hidden && !selMenu.contains(e.target) && !e.target.closest?.('#btn-select')) selMenu.hidden = true;
+      for (const m of menus) if (!m.menu.hidden && !m.menu.contains(e.target) && !m.btn.contains(e.target)) m.menu.hidden = true;
     });
     this.viewport.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') return;
@@ -1126,15 +1109,23 @@ class App {
     this.syncToggles();
   }
 
-  fileMenuItems() {
-    const item = (label, f) =>
-      h('button', {
-        onclick: () => {
-          document.getElementById('menu-file').hidden = true;
+  /** Botón de menú: cierra el menú que lo contiene y ejecuta la acción. */
+  menuItem(label, f) {
+    return h(
+      'button',
+      {
+        onclick: (e) => {
+          e.currentTarget.closest('.menu')?.setAttribute('hidden', '');
           Promise.resolve(f()).catch((err) => this.message(`Error: ${err.message}`, 6000));
         },
-      }, label);
-    const gis = this.mode === 'gis';
+      },
+      label,
+    );
+  }
+
+  /** Archivo: el proyecto (nuevo, abrir, guardar). */
+  fileMenuItems() {
+    const item = (label, f) => this.menuItem(label, f);
     return [
       h('div', { class: 'mh' }, 'Proyecto'),
       item('Nuevo', async () => {
@@ -1149,52 +1140,88 @@ class App {
       }),
       item('Abrir proyecto (.gisdrawer)…', () => this.openProject()),
       item('Abrir reciente…', () => this.openRecent()),
+      h('div', { class: 'mh' }, 'Guardar'),
       item(`Guardar proyecto${this.fileHandle ? ` en ${this.fileHandle.name}` : ' (.gisdrawer, con imágenes incrustadas)'}   Ctrl+S`, () => this.saveProject()),
       item('Guardar proyecto como…   Ctrl+Mayús+S', () => this.saveProject({ as: true })),
+      h('div', { class: 'mh' }, 'Google Drive'),
+      item('Abrir desde Google Drive…', () => this.importFromDrive()),
       item(this.history.doc.driveFileId ? `Guardar en Google Drive (actualiza ${this.history.doc.fileName || 'el archivo'})   Ctrl+S+D` : 'Guardar en Google Drive (elegir carpeta)…   Ctrl+S+D', () => this.saveToDrive()),
       item('Guardar en Google Drive en otra carpeta…', () => this.saveToDrive({ choose: true })),
-      h('div', { class: 'mh' }, 'Importar'),
+    ];
+  }
+
+  /** Importar: capas, imágenes, estilos y dibujos de otros programas. */
+  importMenuItems() {
+    const item = (label, f) => this.menuItem(label, f);
+    const gis = this.mode === 'gis';
+    return [
+      gis && h('div', { class: 'mh' }, 'Datos GIS'),
       gis && item('GeoPackage (.gpkg)…', () => this.importGpkg()),
       gis && item('GeoJSON…', () => this.importGeoJSON()),
+      gis && item('Proyecto FieldDraw (.fdproj.json / .zip / GeoJSON)…', () => this.importFieldDraw()),
+      gis && item('Estilo QGIS (.qml / .qlr) a la capa activa…', () => this.applyQmlToLayer(this.history.doc.activeLayerId)),
+      gis && h('div', { class: 'mh' }, 'Rásters'),
       gis && item('GeoTIFF / ASCII grid de elevación…', () => this.importDemForLayer(null)),
       gis && item('GeoTIFF imagen (orto, mapa escaneado)…', () => this.importImage()),
       gis && item('Georreferenciar imagen (JPG/PNG/TIFF)…', () => this.startGeoref()),
-      gis && item('Estilo QGIS (.qml / .qlr) a la capa activa…', () => this.applyQmlToLayer(this.history.doc.activeLayerId)),
-      gis && item('Proyecto FieldDraw (.fdproj.json / .zip / GeoJSON)…', () => this.importFieldDraw()),
-      !gis && item('Imagen (PNG / JPG) como capa de imagen…', () => this.importPlainImage()),
+      h('div', { class: 'mh' }, 'Dibujo'),
       item('Illustrator (.ai, .svg) / PDF vectorial, una capa por capa…', () => this.importSvgFile()),
+      !gis && item('Imagen (PNG / JPG) como capa de imagen…', () => this.importPlainImage()),
+      h('div', { class: 'mh' }, 'Google Drive'),
       item('Desde Google Drive…', () => this.importFromDrive()),
-      item('Cuenta de Google y Drive…', () => this.configureDrive()),
-      h('div', { class: 'mh' }, 'Exportar'),
-      item(`Destino de las exportaciones: ${EXPORT_TARGETS[this.settings.exportTarget] || EXPORT_TARGETS.device} → cambiar`, () => this.cycleExportTarget()),
-      this.settings.exportTarget && this.settings.exportTarget !== 'device' && item(`Carpeta de Drive para exportar: ${this.settings.exportDriveFolder?.name || '(sin elegir)'}…`, () => this.pickExportFolder().catch((err) => this.message(`Error: ${err.message}`, 7000))),
+    ].filter(Boolean);
+  }
+
+  /** Exportar: lámina del layout, vista y formatos GIS. */
+  exportMenuItems() {
+    const item = (label, f) => this.menuItem(label, f);
+    const gis = this.mode === 'gis';
+    const lay = (kind) => () => this.layout.exportAs(kind).catch((e) => this.message(e.message, 6000));
+    return [
+      h('div', { class: 'mh' }, 'Lámina del layout'),
+      item('Layout de impresión (PDF / SVG / PNG / JPG)…', () => this.showPanel('layout')),
+      item('PDF de la lámina', lay('pdf')),
+      item('Illustrator con capas (.jsx)', lay('jsx')),
+      item('SVG de la lámina con capas (Illustrator, Inkscape)', lay('svg')),
+      item('JPG de la lámina (fondo blanco)', lay('jpg')),
+      h('div', { class: 'mh' }, 'Imagen'),
+      item('Imagen (PNG, JPG, TIFF, WebP) con dpi a elección…', () => this.exportImageDialog()),
+      item('PNG de la vista (tal como se ve)', () => this.exportView('png')),
+      item('JPG de la vista (tal como se ve, fondo blanco)', () => this.exportView('jpg')),
+      item('SVG de la vista (vectorial)', () => this.exportView('svg')),
+      gis && h('div', { class: 'mh' }, 'GIS'),
       gis && item('GeoPackage (todas las capas, con estilo QGIS)', () => this.exportGpkg()),
       gis && item('Simbología QGIS (.qlr) + GeoPackage', () => this.exportQLR()),
       gis && item('Estilo QGIS (.qml) de la capa activa', () => this.exportQML()),
       gis && item('GeoJSON de la capa activa (WGS84)', () => this.exportGeoJSON(true)),
       gis && item('GeoJSON de la capa activa (UTM 19S)', () => this.exportGeoJSON(false)),
-      item('Illustrator .ai de la lámina (se envía por WhatsApp)', () => this.layout.exportAs('ai').catch((e) => this.message(e.message, 6000))),
-      item('Illustrator con capas (.jsx, lámina del layout)', () => this.layout.exportAs('jsx').catch((e) => this.message(e.message, 6000))),
-      item('Illustrator con capas (.jsx en .zip, para WhatsApp o correo)', () => this.layout.exportAs('jsxzip').catch((e) => this.message(e.message, 6000))),
-      item('SVG de la lámina con capas (Illustrator, Inkscape)', () => this.layout.exportAs('svg')),
-      item('JPG de la lámina del layout (fondo blanco)', () => this.layout.exportAs('jpg').catch((e) => this.message(e.message, 6000))),
-      item('Imagen (PNG, JPG, TIFF, WebP) con dpi a elección…', () => this.exportImageDialog()),
-      item('Imagen PNG de la vista (tal como se ve)', () => this.exportView('png')),
-      item('Imagen JPG de la vista (tal como se ve, fondo blanco)', () => this.exportView('jpg')),
-      item('SVG de la vista (vectorial)', () => this.exportView('svg')),
-      h('div', { class: 'mh' }, 'Vista'),
+      h('div', { class: 'mh' }, 'Destino'),
+      item(`Exportar a: ${EXPORT_TARGETS[this.settings.exportTarget] || EXPORT_TARGETS.device} → cambiar`, () => this.cycleExportTarget()),
+    ].filter(Boolean);
+  }
+
+  /** Engranaje: opciones del programa, vista y ayuda. */
+  settingsMenuItems() {
+    const item = (label, f) => this.menuItem(label, f);
+    const gis = this.mode === 'gis';
+    return [
+      h('div', { class: 'mh' }, 'Opciones'),
+      item(`Modo: ${MODES[this.mode]} → cambiar a ${this.mode === 'gis' ? MODES.canvas : MODES.gis}`, () => this.setMode(this.mode === 'gis' ? 'canvas' : 'gis')),
       item(`Rueda del mouse: ${this.settings.wheelMode === 'pan' ? 'desplaza (Ctrl/Alt = zoom) → cambiar a zoom' : 'zoom → cambiar a desplazar'}`, () => {
         this.saveSettings({ wheelMode: this.settings.wheelMode === 'pan' ? 'zoom' : 'pan' });
         this.message(`Rueda del mouse: ${this.settings.wheelMode === 'pan' ? 'desplaza el mapa' : 'zoom'}`);
       }),
-      item(`Gestos de tablet (2 dedos = deshacer, 3 = rehacer): ${this.settings.gestureTaps === 'single' ? 'un toque → cambiar a dos toques' : 'dos toques → cambiar a un toque'}`, () => {
+      item(`Deshacer con 2 dedos / rehacer con 3: ${this.settings.gestureTaps === 'single' ? 'un toque → cambiar a dos' : 'dos toques → cambiar a uno'}`, () => {
         this.saveSettings({ gestureTaps: this.settings.gestureTaps === 'single' ? 'double' : 'single' });
         this.message(`Gestos de tablet: ${this.settings.gestureTaps === 'single' ? 'un toque' : 'dos toques seguidos'}`);
       }),
+      item(`Destino de las exportaciones: ${EXPORT_TARGETS[this.settings.exportTarget] || EXPORT_TARGETS.device} → cambiar`, () => this.cycleExportTarget()),
+      this.settings.exportTarget && this.settings.exportTarget !== 'device' && item(`Carpeta de Drive para exportar: ${this.settings.exportDriveFolder?.name || '(sin elegir)'}…`, () => this.pickExportFolder()),
+      item('Cuenta de Google y Drive…', () => this.configureDrive()),
+      h('div', { class: 'mh' }, 'Vista'),
       gis && item('Ir a coordenadas…', () => this.gotoCoords()),
-      item(`Cambiar a modo ${this.mode === 'gis' ? MODES.canvas : MODES.gis}`, () => this.setMode(this.mode === 'gis' ? 'canvas' : 'gis')),
-      item('Layout de impresión (PDF / SVG / PNG / JPG)…', () => this.showPanel('layout')),
-      item('Zoom a todo el dibujo', () => this.zoomToShapes(allTopShapes(this.history.doc).map((x) => x.shape))),
+      item('Zoom a todo el dibujo   Ctrl+0', () => this.zoomToShapes(allTopShapes(this.history.doc).map((x) => x.shape))),
+      h('div', { class: 'mh' }, 'Ayuda'),
       item(`Atajos, gestos y versión (${APP_VERSION})…`, () => this.toggleHelp(true)),
       item('Acerca de la app…', () => {
         this.toggleHelp(true);
@@ -2371,7 +2398,7 @@ class App {
     this.editor.changed();
     this.lastPastedImage = file;
     // solo llegó una imagen: si venía de Illustrator, su dibujo vectorial no se pudo leer
-    const tip = hint ? ' ¿Era un dibujo de Illustrator? Ctrl+Z y activa en Illustrator Preferencias → Gestión del portapapeles → «Copiar como: código SVG», o impórtalo con Archivo → Illustrator / PDF.' : '';
+    const tip = hint ? ' ¿Era un dibujo de Illustrator? Ctrl+Z y activa en Illustrator Preferencias → Gestión del portapapeles → «Copiar como: código SVG», o impórtalo con Importar → Illustrator / PDF.' : '';
     this.message(`Imagen pegada en la capa «${layer.name}»: arrástrala para moverla, tira de sus esquinas para escalarla y Supr la borra.${tip}`, hint ? 11000 : 6000);
   }
 
@@ -2524,7 +2551,7 @@ class App {
       this.pasteN = 0;
       return this.pasteInternal(inPlace, where, anchor);
     }
-    if (r.images?.length) r.warnings.push(`${r.images.length} imagen(es) del SVG no se pegan: ábrelo con Archivo → Importar SVG / .ai`);
+    if (r.images?.length) r.warnings.push(`${r.images.length} imagen(es) del SVG no se pegan: ábrelo con Importar → Illustrator / PDF`);
     if (!r.shapes.length) return this.message(`El SVG del portapapeles no trae formas${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, r.warnings.length ? 9000 : 4000);
     const layer = this.pasteLayer(anchor);
     if (!layer) return;
@@ -3479,7 +3506,7 @@ class App {
     (async () => {
       const gd = await import('./io/gdrive.js');
       try {
-        if (!gd.isSignedIn()) throw new Error('la sesión de Google venció (Archivo → Cuenta de Google y Drive)');
+        if (!gd.isSignedIn()) throw new Error('la sesión de Google venció (⚙ Opciones → Cuenta de Google y Drive)');
         this.message(`Subiendo ${name} a Google Drive…`, 0);
         const r = await gd.uploadDriveFile({ name, mimeType: blob.type || 'application/octet-stream', data: blob, parentId: folder.id });
         this.message(`Exportado a Google Drive: «${folder.name}» / ${r.name}`, 6000);
@@ -3916,7 +3943,7 @@ const SHORTCUTS = [
   ['Dibujo', [['Enter / doble clic', 'Terminar línea'], ['Clic en el 1er vértice', 'Cerrar polígono'], ['⌫', 'Quitar último vértice'], ['Esc', 'Cancelar'], ['S / K', 'Snapping / trace'], ['Alt (con Trace)', 'Recorrido alterno, por el otro lado'], ['Move Joined', 'Mover juntos los nodos compartidos (botón de eslabones)'], ['Freeze node', 'Botón de la barra flotante al elegir un nodo (o menú contextual sobre él): queda fijo ante transformaciones y frena Deform, Drag y Suavizar (Unfreeze nodes lo libera; Geometría → Unfreeze all nodes, todos los del documento)'], ['Guías', 'Alinear con el nivel o la vertical de otros vértices, aunque estén lejos'], ['Mayús', 'Restringir ángulo o proporción']]],
   ['Tablet (táctil)', [['Dos dedos, dos toques', 'Deshacer'], ['Tres dedos, dos toques', 'Rehacer'], ['Mantener el dedo', 'Menú contextual (Join, Merge, Split, Hole…)'], ['Dos dedos arrastrar / pellizcar', 'Desplazar / zoom']]],
   ['Vista y archivo', [
-    ['Ctrl+0', 'Zoom a todo'], ['Ctrl+1', 'Escala de referencia'], ['Ctrl++ / Ctrl+−', 'Acercar / alejar'], ['Rueda del mouse', 'Zoom (Archivo → Vista: cambiar a desplazar)'], ['Ctrl + rueda', 'Desplazar a izquierda / derecha'], ['Alt + rueda', 'Zoom'], ['R', 'Rotar: 1.er clic = pivote, luego arrastrar'], ['Trackpad', 'Dos dedos desplazan, pellizco = zoom'],
+    ['Ctrl+0', 'Zoom a todo'], ['Ctrl+1', 'Escala de referencia'], ['Ctrl++ / Ctrl+−', 'Acercar / alejar'], ['Rueda del mouse', 'Zoom (⚙ Opciones: cambiar a desplazar)'], ['Ctrl + rueda', 'Desplazar a izquierda / derecha'], ['Alt + rueda', 'Zoom'], ['R', 'Rotar: 1.er clic = pivote, luego arrastrar'], ['Trackpad', 'Dos dedos desplazan, pellizco = zoom'],
     ['Tab', 'Mostrar / ocultar panel'], ['F7 / Ctrl+F10', 'Capas / Estilo'], ['Ctrl+L', 'Capa nueva'], ['Ctrl+S', 'Guardar en el mismo archivo'], ['Ctrl+Mayús+S', 'Guardar como…'], ['Ctrl+S+D', 'Guardar en el mismo archivo de Google Drive'], ['Ctrl+O', 'Abrir proyecto'], ['Ctrl+P', 'Layout de impresión'], ['? o F1', 'Esta ayuda'],
   ]],
   ['Ratón y tablet', [['Botón derecho', 'Menú contextual (o terminar línea)'], ['Mantener el dedo', 'Menú contextual'], ['Un dedo / dos dedos', 'Desplazar / zoom'], ['Toque corto con el dedo', 'Seleccionar']]],

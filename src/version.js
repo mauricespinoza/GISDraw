@@ -3,13 +3,14 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v101';
+export const APP_VERSION = 'v103';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
-  ['v101', 'Layout: «Tramos de la barra» elige cuántas barras tiene la escala gráfica (automático, o de 1 a 5, p. ej. solo dos) «Halo blanco en los rótulos de la escala» para leerla sobre el mapa sin fondo, y «Opacidad del fondo (%)» deja la placa de la barra de elevación semitransparente o transparente. iPad: «Abrir proyecto» ya no deja los .gisdrawer en gris (el selector muestra todos los archivos) y se abren también si Safari los bajó como .txt o sin extensión'],
+  ['v103', 'Layout: «Tramos de la barra» elige cuántas barras tiene la escala gráfica (automático, o de 1 a 5, p. ej. solo dos), «Halo blanco en los rótulos de la escala» para leerla sobre el mapa sin fondo, y «Opacidad del fondo (%)» deja la placa de la barra de elevación semitransparente o transparente. iPad: «Abrir proyecto» ya no deja los .gisdrawer en gris (el selector muestra todos los archivos) y se abren también si Safari los bajó como .txt o sin extensión'],
+  ['v102', 'Menús ordenados: la barra tiene ahora «Archivo» (nuevo, abrir, guardar y Google Drive), «Importar» (datos GIS, rásters, dibujos de Illustrator / PDF) y «Exportar» (lámina del layout, imágenes y formatos GIS) por separado. Las opciones del programa (modo Canvas / GIS, rueda del mouse, gestos de tablet, destino de las exportaciones, cuenta de Google), la vista y la ayuda pasan al nuevo botón ⚙ Opciones. Se quitó la exportación para WhatsApp (.ai, .jsx en .zip y «Preparar para WhatsApp…»)'],
   ['v100', 'Illustrator por WhatsApp: nuevo «Illustrator (.ai)» en el panel Layout y en Exportar, un .ai compatible con PDF que se abre con doble clic en Illustrator (todo editable) y viaja por WhatsApp o correo como documento. El script con capas se puede bajar también «en .zip», porque un .jsx suelto es texto y WhatsApp lo intenta mandar como mensaje y el correo lo bloquea. En tablet y teléfono, «Preparar para WhatsApp…» y luego «Enviar…» abre la hoja de compartir del sistema con el archivo. Al exportar se muestra el tamaño del archivo, y el PDF y el .ai salen comprimidos (pesan menos)'],
   ['v99', 'Exportar a JPG: botón «JPG» en el panel Layout (junto a PDF, SVG y PNG) con «Calidad JPG (%)» ajustable, y en el menú Exportar «JPG de la lámina del layout» e «Imagen JPG de la vista». El JPG sale siempre con fondo blanco (no tiene transparencia) y guarda los dpi de la lámina'],
   ['v98', 'Relieve: paleta de colores editable. «✎ Editar colores de esta paleta» (o Paleta → Personalizada) copia la paleta elegida y muestra sus paradas: cada una con su posición (% del rango o metros) y su color; se agregan, quitan e invierten. Se guarda con la capa y la usa también la barra de elevación del layout. Layout: la flecha de norte va sin fondo (transparente); la placa blanca se activa con «Fondo blanco bajo el norte»'],

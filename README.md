@@ -139,12 +139,12 @@ barra contextual.
 
 Un toque corto de **dos dedos, dos veces seguidas, deshace**; de **tres dedos,
 dos veces, rehace** (si los dedos se mueven es desplazar o hacer zoom). Mantener
-el dedo abre el menú contextual (Join, Merge, Split, Hole…). Archivo → Vista
+el dedo abre el menú contextual (Join, Merge, Split, Hole…). ⚙ Opciones
 cambia entre dos toques seguidos y un solo toque.
 
 ### Cuenta de Google y Drive
 
-El botón **G** de la barra (o Archivo → «Cuenta de Google y Drive…») abre el
+El botón **G** de la barra (o ⚙ Opciones → «Cuenta de Google y Drive…») abre el
 cuadro con el botón clásico **Iniciar sesión con Google** (ventana de Google):
 muestra la cuenta, permite cambiar de cuenta o cerrar sesión, y guarda el ID de
 cliente y la clave de API (ver abajo). Con la sesión iniciada:
@@ -153,7 +153,7 @@ cliente y la clave de API (ver abajo). Con la sesión iniciada:
   unidad» (la primera vez crea el archivo y recuerda su id dentro del
   proyecto; las siguientes lo **actualiza**). **Guardar en Google Drive en otra
   carpeta…** deja elegir la carpeta (selector de Google) y el nombre.
-- Un proyecto abierto desde Drive (Archivo → Importar → Desde Google Drive)
+- Un proyecto abierto desde Drive (Importar → Desde Google Drive)
   se guarda de vuelta en el mismo archivo.
 - El permiso es `drive.file` (más el correo y el nombre para mostrar la
   cuenta): la app solo ve los archivos que ella crea o que eliges.
@@ -243,7 +243,7 @@ polilíneas). Todo se deshace con Ctrl+Z.
   control, enlace y nombre en Google Drive, y el sistema de un GeoTIFF / ASCII
   grid que no lo declara (lista de EPSG habituales en Chile —WGS84, PSAD56,
   SAD69, SIRGAS— o un código validado). Enter acepta, Esc cancela.
-- La ayuda (atajos, gestos y versión) también está en **Archivo → Vista**.
+- La ayuda (atajos, gestos y versión) también está en **⚙ Opciones**.
 
 ### Trazo libre (lápiz, B): suavizado
 
@@ -494,7 +494,7 @@ UTM 19S.
 
 ## Georreferenciación
 
-Archivo → *Georreferenciar imagen*: un mapa escaneado, una foto o una figura
+Importar → *Georreferenciar imagen*: un mapa escaneado, una foto o una figura
 (JPG, PNG, TIFF) se pone sobre el mapa y se ubica con **puntos de control**:
 un toque en la imagen y otro en el mapa (con snapping al dibujo), o
 coordenadas escritas en UTM o en grados sexagesimales. Transformaciones
@@ -580,15 +580,15 @@ entiende `mix-blend-mode`).
 | | Importar | Exportar |
 |---|---|---|
 | GeoPackage | todas las tablas de features, cualquier sistema (EPSG o WKT), atributos, **estilo QGIS embebido** | una tabla por capa y tipo de geometría, EPSG:32719, atributos, **QML con la simbología del dibujo** y el estilo completo en `gd_style_json` |
-| QML / QLR (QGIS) | símbolo único, categorizado, graduado y por reglas; símbolos de varias capas (relleno + contorno, línea con borde, flechas, degradados, marcadores); etiquetado simple | dentro del GeoPackage; **.qlr + GeoPackage** (Archivo → Exportar → Simbología QGIS); .qml de la capa activa |
+| QML / QLR (QGIS) | símbolo único, categorizado, graduado y por reglas; símbolos de varias capas (relleno + contorno, línea con borde, flechas, degradados, marcadores); etiquetado simple | dentro del GeoPackage; **.qlr + GeoPackage** (Exportar → Simbología QGIS); .qml de la capa activa |
 | GeoJSON | WGS84 o con `crs` | WGS84 (RFC 7946) o UTM 19S |
 | GeoTIFF | elevación (una banda) o imagen RGB(A), en su sistema | relieve calculado, imagen georreferenciada |
 | **SVG / Illustrator** | **archivo .ai nativo**, como proyecto nuevo (una capa por capa de Illustrator, imágenes incrustadas como capas de imagen, las ocultas llegan ocultas), **PDF vectorial**, archivo .svg (una capa por capa de primer nivel) y **pegar con Ctrl+V** lo copiado en Illustrator | **lámina con un grupo por capa** (.svg) y **script de Illustrator (.jsx) que crea una capa real por capa**; copiar (Ctrl+C) deja SVG en puntos para pegar en Illustrator |
-| **Imagen** (PNG, JPG, TIFF, WebP) | imagen de fondo o georreferenciada (PNG, JPG, TIFF) | **Archivo → Exportar → Imagen…**: la hoja del lienzo, todo lo dibujado o la vista, de 72 a 1200 dpi (con los dpi escritos en el archivo), con fondo blanco o transparente y calidad para JPG/WebP; el TIFF sale sin compresión, RGB o RGBA |
+| **Imagen** (PNG, JPG, TIFF, WebP) | imagen de fondo o georreferenciada (PNG, JPG, TIFF) | **Exportar → Imagen…**: la hoja del lienzo, todo lo dibujado o la vista, de 72 a 1200 dpi (con los dpi escritos en el archivo), con fondo blanco o transparente y calidad para JPG/WebP; el TIFF sale sin compresión, RGB o RGBA |
 | **FieldDraw** | proyecto `.fdproj.json`, paquete `.fdproj.zip` o GeoJSON exportado, con simbología y georreferencia | — |
 | ASCII grid | elevación | — |
 | Proyecto `.gisdrawer` | sí, con sus imágenes y modelos de elevación incrustados | sí, **autocontenido**: lleva incrustados (base64) los archivos raster de sus capas (imágenes pegadas, GeoTIFF, mapas georreferenciados, DEM); además se guarda solo en el navegador |
-| **Google Drive** | cualquiera de los anteriores, elegido en Drive (Archivo → Importar → Desde Google Drive) | — |
+| **Google Drive** | cualquiera de los anteriores, elegido en Drive (Importar → Desde Google Drive) | — |
 
 **Atajos de guardado**: **Ctrl+S** (o el botón del disquete junto a «Archivo») guarda al instante **en el mismo archivo**
 de la última vez (el que se abrió con Archivo → Abrir o con el que se guardó
@@ -659,7 +659,7 @@ Inkscape) se pega como dibujo.
 
 **Illustrator, ida y vuelta**:
 
-- *Abrir un .ai*: Archivo → Importar → «Illustrator (.ai, .svg) / PDF
+- *Abrir un .ai*: Importar → «Illustrator (.ai, .svg) / PDF
   vectorial». Un .ai o un PDF **se abre como proyecto nuevo** (Ctrl+Z vuelve
   al anterior), con el mapa base oculto porque la figura no está
   georreferenciada. Se lee la copia PDF que Illustrator guarda dentro del .ai
@@ -699,7 +699,7 @@ Inkscape) se pega como dibujo.
   clases cortas). Sin esa preferencia Illustrator copia solo en sus formatos
   propios (PDF/AICB), que un navegador no puede leer: entonces se pega nada o,
   a lo más, una imagen. Alternativa sin portapapeles: guardar el .ai (o .svg)
-  y abrirlo con Archivo → Importar.
+  y abrirlo con Importar.
 - *Copiar en GISDrawer y pegar en Illustrator*: Ctrl+C deja en el
   portapapeles un SVG en puntos con la simbología ya dibujada (ornamentos,
   tramas, halos, ondas). Si se vuelve a pegar en GISDrawer, vuelve exacto y
@@ -712,10 +712,10 @@ Inkscape) se pega como dibujo.
   Datos. El SVG de la lámina también trae un grupo con `id` y `data-name`
   por capa, como los escribe Illustrator.
 
-**Google Drive**: Archivo → Importar → Desde Google Drive baja un archivo de
+**Google Drive**: Importar → Desde Google Drive baja un archivo de
 Drive y lo importa según su extensión (.ai, .pdf, .svg, .gpkg, .geojson,
 .tif, .asc, .jpg/.png para georreferenciar, .qml/.qlr, FieldDraw o
-.gisdrawer). Se configura una vez en Archivo → Configurar Google Drive, con
+.gisdrawer). Se configura una vez en ⚙ Opciones → Cuenta de Google y Drive, con
 credenciales propias de un proyecto de Google Cloud (la app es estática y no
 trae claves):
 
@@ -731,7 +731,7 @@ trae claves):
    app pide solo el permiso `drive.file`: ve únicamente los archivos que se
    eligen en el selector.
 
-**FieldDraw**: Archivo → Importar → Proyecto FieldDraw. Crea las capas
+**FieldDraw**: Importar → Proyecto FieldDraw. Crea las capas
 Unidades, Trazas, Medidas y Puntos de control, en UTM 19S, con los colores y
 grosores de FieldDraw (los que el usuario cambió en su módulo de simbología
 incluidos), la certeza como segmentado, el halo blanco, los ornamentos con su
