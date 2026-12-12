@@ -70,6 +70,27 @@ export function saveLocal(blob, filename) {
 }
 
 /** Abre el selector de archivos y devuelve los File elegidos. */
+/**
+ * iPad / iPhone (también el iPad que se presenta como Mac). En iOS el selector
+ * de archivos traduce `accept` a tipos del sistema: una extensión propia como
+ * `.gisdrawer` no la conoce y deja esos archivos en gris; y Safari a veces
+ * guarda las descargas con otra extensión (`.gisdrawer.txt`, `.json`).
+ */
+export function isAppleTouch() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+/** ¿El texto es un proyecto de GISDrawer (JSON con `app: "GISDrawer"` y capas)? */
+export function looksLikeProject(text) {
+  if (!/^\s*\{/.test(text) || !/"app"\s*:\s*"GISDrawer"/.test(text.slice(0, 400))) return false;
+  try {
+    return !!JSON.parse(text)?.layers;
+  } catch {
+    return false;
+  }
+}
+
 export function pickFiles(accept, multiple = false) {
   return new Promise((resolve) => {
     const input = document.getElementById('file-input');
