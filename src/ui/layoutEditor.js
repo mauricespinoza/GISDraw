@@ -11,7 +11,7 @@
  */
 
 import { openRichEditor } from './richEditor.js';
-import { BG_ELEMENTS, composeLayout, defaultLayout, elementBg, fitFrame, fitGeoLimits, layoutTextShape, frameExtent, elementTransform, normalizeGeoLimits, NORTH_STYLES, pageGeometry, pageToGround, PAGES, SYMBOL_SCALES, symbolFactor, utmLabelPt, zebraWidth } from '../layout/compose.js';
+import { BG_ELEMENTS, composeLayout, defaultLayout, elementBg, fitFrame, fitGeoLimits, layoutTextShape, frameExtent, elementTransform, normalizeGeoLimits, scaleBarHeight, NORTH_STYLES, pageGeometry, pageToGround, PAGES, SYMBOL_SCALES, symbolFactor, utmLabelPt, zebraWidth } from '../layout/compose.js';
 import { parseDMS } from '../proj.js';
 import { allTopShapes, findLayer, findTopShape, mapShapes, updateLayer } from '../doc.js';
 import { pickShape } from '../hit.js';
@@ -1543,6 +1543,10 @@ export class LayoutEditor {
         check('Barra de elevación (paleta del relieve)', !!L.elevbar, set('elevbar')),
         L.elevbar ? row('Título barra', text(L.elevbarTitle ?? 'Elevación (m s.n.m.)', set('elevbarTitle'))) : null,
         check('Escala gráfica (barra)', L.scalebar, set('scalebar')),
+        L.scalebar ? row('Divisiones de la barra', select({ 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 8: '8', 10: '10', 0: 'Automático' }, String(L.scaleParts ?? 2), (x) => this.set({ scaleParts: +x || 0 }))) : null,
+        L.scalebar ? row('Alto de la barra (mm)', num(scaleBarHeight(L), set('scaleBarHeight'), { step: 0.2, min: 0.3, slide: [0.5, 8] })) : null,
+        L.scalebar ? h('p', { class: 'hint' }, 'Al cambiar el tamaño de la escala gráfica con su tirador, la distancia que representa se recalcula (la barra siempre mide lo que dice su rótulo).') : null,
+        L.scalebar ? check('Halo blanco en los rótulos de la escala', !!L.scalebarHalo, set('scalebarHalo')) : null,
         check('Escala numérica (1:…)', L.scalenum ?? L.scalebar, set('scalenum')),
         h('p', { class: 'hint' }, 'La escala gráfica y la numérica son dos elementos independientes: se mueven y escalan por separado.'),
         check('Leyenda (columna lateral)', L.legend, set('legend')),

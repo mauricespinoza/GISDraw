@@ -20,7 +20,7 @@ import { DASHES, defaultStyle, embedImageHrefs, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
 import { makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
-import { saveDoc, loadDoc, saveFile, loadFile, download, saveLocal, setExportHook, pickFiles, getDocKey, putDocKey } from './io/store.js';
+import { saveDoc, loadDoc, saveFile, loadFile, download, saveLocal, setExportHook, pickFiles, isAppleTouch, looksLikeProject, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
 import { onAdjustReady } from './raster/imageAdjust.js';
@@ -2957,10 +2957,15 @@ class App {
         throw err;
       }
       f = await handle.getFile();
-    } else if (!f) [f] = await pickFiles('.gisdrawer,.json');
+    } else if (!f) [f] = await pickFiles(isAppleTouch() ? '' : '.gisdrawer,.json'); // en iPad, sin filtro: iOS deja .gisdrawer en gris
     if (!f) return;
-    const raw = JSON.parse(await f.text());
-    if (!raw.layers) throw new Error('No es un proyecto de GISDrawer');
+    let raw = null;
+    try {
+      raw = JSON.parse(await f.text());
+    } catch {
+      raw = null;
+    }
+    if (!raw?.layers) throw new Error(`«${f.name}» no es un proyecto de GISDrawer (.gisdrawer)`);
     delete raw.app;
     // archivos raster incrustados: se pasan a IndexedDB (para la próxima vez) y se cargan ya
     const embedded = unpackFiles(raw);
@@ -3355,6 +3360,8 @@ class App {
   /** Importa un archivo según su extensión (lo usa Google Drive, que entrega un archivo cualquiera). */
   async importFile(f) {
     const ext = (/\.(\w+)$/.exec(f.name)?.[1] || '').toLowerCase();
+    // proyecto con la extensión cambiada (Safari/iPad lo guarda como .gisdrawer.txt, o sin extensión)
+    if (!['gisdrawer', 'json'].includes(ext) && f.size < 512 * 1024 * 1024 && /^(txt|text|bin|dat|)$/.test(ext) && looksLikeProject(await f.text())) return this.openProject(f);
     if (this.mode !== 'gis' && ['gpkg', 'geojson', 'fdproj', 'zip', 'asc', 'tif', 'tiff', 'qml', 'qlr'].includes(ext)) {
       throw new Error(`.${ext} es un formato GIS: cambia a modo GIS (botón GIS, arriba) para importarlo`);
     }
