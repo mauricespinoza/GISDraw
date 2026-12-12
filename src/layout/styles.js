@@ -12,7 +12,7 @@ const KEY = 'gd.layoutStyles';
 export const STYLE_KEYS = [
   'page', 'orientation', 'margin',
   'grid', 'gridInterval', 'geoInterval', 'gridStyle', 'gridColor', 'gridLabelSize', 'zebra',
-  'north', 'northBg', 'elevbar', 'elevbarTitle', 'scalebar', 'scalenum', 'scalebarBg', 'scalenumBg', 'scaleBgColor', 'legend', 'legendWidth', 'legendTitle', 'showTitle', 'showInfo',
+  'north', 'northBg', 'elevbar', 'elevbarTitle', 'elevbarOpacity', 'scalebar', 'scaleParts', 'scalenum', 'scalebarBg', 'scalenumBg', 'scaleBgColor', 'legend', 'legendWidth', 'legendTitle', 'showTitle', 'showInfo',
   'symbolScale', 'symbolFactor', 'fontFamily', 'dpi', 'previewDpi',
   'frame', 'offsets', 'texts', 'fitRound',
 ];

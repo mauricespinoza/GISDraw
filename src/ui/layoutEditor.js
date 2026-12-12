@@ -11,7 +11,7 @@
  */
 
 import { openRichEditor } from './richEditor.js';
-import { composeLayout, defaultLayout, fitFrame, layoutTextShape, frameExtent, elementTransform, pageGeometry, pageToGround, PAGES, SYMBOL_SCALES, symbolFactor } from '../layout/compose.js';
+import { composeLayout, defaultLayout, fitFrame, layoutTextShape, frameExtent, elementTransform, elevbarOpacity, pageGeometry, pageToGround, PAGES, SYMBOL_SCALES, symbolFactor } from '../layout/compose.js';
 import { allTopShapes, findLayer, findTopShape, mapShapes, updateLayer } from '../doc.js';
 import { pickShape } from '../hit.js';
 import { makeText, newId, scaleShape, shapeBBox, translateShape, unionBBox } from '../vector.js';
@@ -1396,7 +1396,9 @@ export class LayoutEditor {
         L.north && !g0.side ? check('Fondo blanco bajo el norte', !!L.northBg, set('northBg')) : null,
         check('Barra de elevación (paleta del relieve)', !!L.elevbar, set('elevbar')),
         L.elevbar ? row('Título barra', text(L.elevbarTitle ?? 'Elevación (m s.n.m.)', set('elevbarTitle'))) : null,
+        L.elevbar && !g0.side ? row('Opacidad del fondo (%)', num(Math.round(elevbarOpacity(L) * 100), (x) => this.set({ elevbarOpacity: Math.min(100, Math.max(0, +x || 0)) / 100 }), { step: 5, min: 0, slide: [0, 100] })) : null,
         check('Escala gráfica (barra)', L.scalebar, set('scalebar')),
+        L.scalebar ? row('Tramos de la barra', select({ 0: 'Automático', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5' }, String(L.scaleParts || 0), (x) => this.set({ scaleParts: +x || 0 }))) : null,
         L.scalebar ? check('Fondo sólido bajo la escala gráfica', L.scalebarBg ?? !g0.side, set('scalebarBg')) : null,
         check('Escala numérica (1:…)', L.scalenum ?? L.scalebar, set('scalenum')),
         L.scalenum ?? L.scalebar ? check('Fondo sólido bajo la escala numérica', L.scalenumBg ?? !g0.side, set('scalenumBg')) : null,

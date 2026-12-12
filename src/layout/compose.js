@@ -61,7 +61,9 @@ export function defaultLayout(doc, view) {
     northBg: false, // placa blanca bajo el norte cuando va sobre el mapa (por defecto transparente)
     elevbar: false, // barra de colores de la paleta del relieve (leyenda de elevación)
     elevbarTitle: 'Elevación (m s.n.m.)',
-    scalebar: true, // escala gráfica (barra)
+    elevbarOpacity: 0.85, // opacidad del fondo blanco de la barra de elevación (0 = transparente)
+    scalebar: true,
+    scaleParts: 0, // tramos de la escala gráfica; 0 = automático (4 o 5) // escala gráfica (barra)
     scalenum: true, // escala numérica (1:25.000)
     scalebarBg: null, // fondo sólido de la escala gráfica: null = automático (solo si va sobre el mapa)
     scalenumBg: null, // ídem, escala numérica
@@ -111,7 +113,7 @@ export function northRotation(x, y) {
 }
 
 /** Longitud y divisiones de la escala gráfica para un ancho máximo en mm. */
-export function scaleBarSpec(scale, maxMm) {
+export function scaleBarSpec(scale, maxMm, fixedParts = 0) {
   const maxM = (maxMm * scale) / 1000;
   const total = niceInterval(maxM * 0.8);
   let parts = 4;
@@ -119,6 +121,8 @@ export function scaleBarSpec(scale, maxMm) {
   if (lead === 2.5 || lead === 5) parts = 5;
   if (lead === 2) parts = 4;
   if (lead === 1) parts = 5;
+  // tramos elegidos por el usuario (p. ej. solo dos barras)
+  if (fixedParts >= 1) parts = Math.round(fixedParts);
   const unitKm = total >= 1000;
   return { totalM: total, parts, mm: (total * 1000) / scale, unit: unitKm ? 'km' : 'm', fmt: (m) => (unitKm ? `${+(m / 1000).toFixed(2)}` : `${Math.round(m)}`) };
 }
@@ -332,7 +336,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     const blockY = g.fy + g.fh - 48;
     if (L.north) element('north', 'Norte', northArrowSvg(sideX + 10, blockY + 12, centerRot, font));
     const bx0 = sideX + 22;
-    const sp0 = scaleBarSpec(L.scale, g.side - 24);
+    const sp0 = scaleBarSpec(L.scale, g.side - 24, L.scaleParts);
     if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx0, blockY + 6, g.side - 24, font, scaleBg(L, 'scalebarBg', false, sp0, bx0, blockY + 6)));
     if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx0 + sp0.mm / 2, blockY + 4.6, font, scaleBg(L, 'scalenumBg', false, sp0, bx0 + sp0.mm / 2, blockY + 4.6, true)));
     element('info', 'Datos', info(sideX, blockY + 26, g.side));
@@ -343,7 +347,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     const plate = (x, y, w, h) => `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}" fill="#fff" fill-opacity="0.85" stroke="#000" stroke-width="0.2"/>`;
     if (L.north) element('north', 'Norte', (L.northBg ? plate(bx - 2, by - 2, 16, 20) : '') + northArrowSvg(bx + 7, by + 8, centerRot, font, 0.8));
     const sw = Math.min(80, g.fw - 30);
-    const sp1 = scaleBarSpec(L.scale, sw);
+    const sp1 = scaleBarSpec(L.scale, sw, L.scaleParts);
     if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx + 20, by + 8, sw, font, scaleBg(L, 'scalebarBg', true, sp1, bx + 20, by + 8)));
     if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx + 20 + sp1.mm / 2, by + 3.5, font, scaleBg(L, 'scalenumBg', true, sp1, bx + 20 + sp1.mm / 2, by + 3.5, true)));
     if (elev) element('elevbar', 'Barra de elevación', elevBarSvg(L, elev, bx - 2, by - 46, font, true));
@@ -570,6 +574,12 @@ export function elevationLegend(doc, rasters = []) {
 }
 
 /** Barra de elevación: título, rampa vertical (máx. arriba) y cotas; con placa blanca si va sobre el mapa. */
+/** Opacidad del fondo de la barra de elevación (0–1; 0.85 si no se eligió). */
+export function elevbarOpacity(L) {
+  const v = Number(L.elevbarOpacity);
+  return L.elevbarOpacity == null || !Number.isFinite(v) ? 0.85 : Math.min(1, Math.max(0, v));
+}
+
 export function elevBarSvg(L, elev, x, y, font, plate) {
   const bw = 5;
   const bh = 28;
@@ -582,7 +592,7 @@ export function elevBarSvg(L, elev, x, y, font, plate) {
   const w = Math.max(24, title.length * 1.45 + 4);
   return (
     `<g>` +
-    (plate ? `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(bh + 9)}" fill="#fff" fill-opacity="0.85" stroke="#000" stroke-width="0.2"/>` : '') +
+    (plate ? `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(bh + 9)}" fill="#fff" fill-opacity="${r2(elevbarOpacity(L))}" stroke="#000" stroke-width="0.2"/>` : '') +
     `<text x="${r2(tx)}" y="${r2(y + 3.8)}" font-family="${font}" font-size="2.6" font-weight="700">${title}</text>` +
     `<rect x="${r2(tx)}" y="${r2(by)}" width="${bw}" height="${bh}" fill="url(#elevbar_grad)" stroke="#000" stroke-width="0.2"/>` +
     tick(elev.max, by) + tick(mid, by + bh / 2) + tick(elev.min, by + bh) +
@@ -603,7 +613,7 @@ function scaleBg(L, key, auto, sp, x, y, num = false) {
 
 /** Escala gráfica: barra alternada con sus cotas. */
 export function scaleBarSvg(L, x, y, maxW, font, bg = '') {
-  const sp = scaleBarSpec(L.scale, maxW);
+  const sp = scaleBarSpec(L.scale, maxW, L.scaleParts);
   const seg = sp.mm / sp.parts;
   const parts = [];
   for (let i = 0; i < sp.parts; i++) {
