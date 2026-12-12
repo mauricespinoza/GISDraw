@@ -91,14 +91,18 @@ export async function terrariumSampler(bbox, z, signal) {
   const y0 = Math.floor(latToTileY(bbox.north, z));
   const y1 = Math.floor(latToTileY(bbox.south, z));
   const n = 2 ** z;
-  const tiles = new Map();
+  // teselas en un arreglo plano (índice por columna/fila): nada de claves de texto por píxel
+  const nx = x1 - x0 + 1;
+  const ny = y1 - y0 + 1;
+  if (nx * ny > 600) throw new Error('Demasiadas teselas de DEM para esta vista');
+  const tiles = new Array(nx * ny).fill(null);
   const jobs = [];
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 600) throw new Error('Demasiadas teselas de DEM para esta vista');
   for (let x = x0; x <= x1; x++) {
     for (let y = y0; y <= y1; y++) {
       if (y < 0 || y >= n) continue;
       const xx = ((x % n) + n) % n;
-      jobs.push(loadTerrariumTile(z, xx, y).then((t) => tiles.set(`${x}/${y}`, t)));
+      const slot = (y - y0) * nx + (x - x0);
+      jobs.push(loadTerrariumTile(z, xx, y).then((t) => (tiles[slot] = t)));
     }
   }
   await Promise.all(jobs);
@@ -106,25 +110,48 @@ export async function terrariumSampler(bbox, z, signal) {
   const val = (px, py) => {
     const tx = Math.floor(px / 256);
     const ty = Math.floor(py / 256);
-    const t = tiles.get(`${tx}/${ty}`);
+    const i = tx - x0;
+    const j = ty - y0;
+    if (i < 0 || j < 0 || i >= nx || j >= ny) return NaN;
+    const t = tiles[j * nx + i];
     if (!t) return NaN;
-    const ix = Math.min(255, Math.max(0, Math.floor(px - tx * 256)));
-    const iy = Math.min(255, Math.max(0, Math.floor(py - ty * 256)));
-    return t[iy * 256 + ix];
+    return t[(py - ty * 256) * 256 + (px - tx * 256)];
   };
-  return (lon, lat) => {
-    const px = lonToTileX(lon, z) * 256 - 0.5;
-    const py = latToTileY(lat, z) * 256 - 0.5;
+  /** Valor en coordenadas de píxel de tesela (globales, ya con el −0,5 del centro de píxel). */
+  const atPx = (px, py) => {
     const fx = Math.floor(px);
     const fy = Math.floor(py);
     const tx = px - fx;
     const ty = py - fy;
-    const a = val(fx, fy);
-    const b = val(fx + 1, fy);
-    const c = val(fx, fy + 1);
-    const d = val(fx + 1, fy + 1);
+    // los cuatro vecinos casi siempre caen en la misma tesela
+    const ti = Math.floor(fx / 256);
+    const tj = Math.floor(fy / 256);
+    const ix = fx - ti * 256;
+    const iy = fy - tj * 256;
+    let a, b, c, d;
+    if (ix < 255 && iy < 255) {
+      const i = ti - x0;
+      const j = tj - y0;
+      const t = i >= 0 && j >= 0 && i < nx && j < ny ? tiles[j * nx + i] : null;
+      if (!t) return NaN;
+      const k = iy * 256 + ix;
+      a = t[k];
+      b = t[k + 1];
+      c = t[k + 256];
+      d = t[k + 257];
+    } else {
+      a = val(fx, fy);
+      b = val(fx + 1, fy);
+      c = val(fx, fy + 1);
+      d = val(fx + 1, fy + 1);
+    }
     return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
   };
+  const sample = (lon, lat) => atPx(lonToTileX(lon, z) * 256 - 0.5, latToTileY(lat, z) * 256 - 0.5);
+  // sampleGrid interpola directamente en píxeles de tesela (sin log/tan por píxel)
+  sample.toPx = (lon, lat) => [lonToTileX(lon, z) * 256 - 0.5, latToTileY(lat, z) * 256 - 0.5];
+  sample.atPx = atPx;
+  return sample;
 }
 
 /* ------------------------------------------------------------- grillas */
@@ -223,15 +250,19 @@ export function sampleGrid(sample, x0, y0, cell, w, h) {
   const step = 16;
   const gw = Math.ceil(w / step) + 1;
   const gh = Math.ceil(h / step) + 1;
+  // con toPx/atPx (Terrarium) se interpola en el espacio del muestreador y se evita reproyectar cada píxel
+  const fast = typeof sample.toPx === 'function' && typeof sample.atPx === 'function';
   const lon = new Float64Array(gw * gh);
   const lat = new Float64Array(gw * gh);
   for (let j = 0; j < gh; j++) {
     for (let i = 0; i < gw; i++) {
-      const [lo, la] = toLonLat(x0 + i * step * cell, y0 - j * step * cell);
+      const ll = toLonLat(x0 + i * step * cell, y0 - j * step * cell);
+      const [lo, la] = fast ? sample.toPx(ll[0], ll[1]) : ll;
       lon[j * gw + i] = lo;
       lat[j * gw + i] = la;
     }
   }
+  const at = fast ? sample.atPx : sample;
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
     const gj = Math.min(gh - 2, Math.floor(y / step));
@@ -244,7 +275,7 @@ export function sampleGrid(sample, x0, y0, cell, w, h) {
         (lon[k] * (1 - tx) + lon[k + 1] * tx) * (1 - ty) + (lon[k + gw] * (1 - tx) + lon[k + gw + 1] * tx) * ty;
       const la =
         (lat[k] * (1 - tx) + lat[k + 1] * tx) * (1 - ty) + (lat[k + gw] * (1 - tx) + lat[k + gw + 1] * tx) * ty;
-      out[y * w + x] = sample(lo, la);
+      out[y * w + x] = at(lo, la);
     }
   }
   return out;

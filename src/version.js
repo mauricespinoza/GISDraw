@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v107';
+export const APP_VERSION = 'v108';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v108', 'Exportar PNG o JPG en modo GIS es más rápido y ya no congela la pantalla: el relieve del DEM (lo más pesado) se calcula cerca del doble de rápido —el muestreo de las teselas y el sombreado se reescribieron sin cambiar ni un píxel—, el trabajo se hace por partes dejando respirar a la interfaz y el mensaje de abajo va diciendo en qué paso va (relieve, dibujo de la lámina, compresión)'],
   ['v107', 'Símbolos de perfil: el manteo se marca solo con medias flechas, como en los perfiles estructurales (se quitaron las flechas con punta entera en los extremos de la falla). La media flecha va junto a la traza únicamente en el bloque colgante y termina en medias puntas con muesca: inversa con media punta sólida arriba, normal con media punta hueca blanca abajo, y nueva «Invertida» con las dos en la misma línea. Los dibujos hechos con v104 se convierten solos'],
   ['v106', 'Escala gráfica: por defecto dos bloques negro/blanco, con «Divisiones de la barra» (1 a 10 o automático), «Alto de la barra (mm)» y «Halo blanco en los rótulos». Al cambiar el tamaño de la escala con su tirador ahora se recalcula la distancia que representa (antes se agrandaba el dibujo y el rótulo quedaba mal). iPad: «Abrir proyecto» ya no deja los .gisdrawer en gris y se abren también si Safari los bajó como .txt o sin extensión'],
   ['v105', 'Layout más cómodo para encuadrar: «Límites de latitud y longitud» para escribir Norte, Sur, Oeste y Este a mano (decimales o 70°30\'W) y ajustar el marco a ellos; herramienta 🔍 Lupa para arrastrar un rectángulo sobre la zona que se quiere encuadrar (clic acerca, Alt/Mayús + clic aleja); y flechas ◀ ▶ para volver a las vistas anteriores o siguientes del encuadre. Grilla: tamaño de los números geográficos y UTM por separado, intervalo geográfico en grados, minutos o segundos, rótulos en sexagesimal o grados decimales, elegir qué bordes llevan números, grosor de las líneas, tamaño de las cruces y ancho del borde de cebra; el espacio de los números fuera del marco crece cuando se agrandan. Todos los elementos (norte, escalas, barra de elevación, leyenda, título y datos) entran con fondo transparente y en «Fondo de los elementos» se les activa relleno con color, opacidad y borde. Siete tipos de flecha de norte: clásica, flecha sólida, línea, triángulo, rosa de 4 y de 8 puntas, y flecha en círculo'],
