@@ -702,7 +702,11 @@ function legendSvg(doc, vectors, L, x, y, w, maxY, font, f = 1) {
       else if (e.kind === 'line') {
         // con ornamento u onda la muestra va RECTA y un poco más larga, para que se lea el símbolo
         const plain = (!e.style.ornament || e.style.ornament === 'none') && !e.style.wavy;
-        sym = plain
+        const prof = (e.style.profileDip && e.style.profileDip !== 'none') || (e.style.profileStrike && e.style.profileStrike !== 'none');
+        // símbolos de perfil: una falla inclinada, como en el corte
+        sym = prof
+          ? makePath([makeNode(sx + 2.5, sy + 4.8), makeNode(sx + 6, sy - 0.2)], { style: e.style })
+          : plain
           ? makePath([makeNode(sx, sy + 3.5), makeNode(sx + 3, sy + 1.2), makeNode(sx + 5.5, sy + 3.2), makeNode(sx + 8, sy + 1)], { style: e.style })
           : makePath([makeNode(sx, sy + 3.2), makeNode(sx + 9, sy + 3.2)], { style: e.style });
       }

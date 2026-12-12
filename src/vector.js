@@ -323,7 +323,7 @@ export function scaleShape(shape, origin, sx, sy) {
 }
 
 /** Medidas de papel (mm) del estilo que crecen con la escala de la forma. */
-const SIZE_KEYS = ['strokeWidth', 'casingWidth', 'waveAmp', 'waveLen', 'ornamentSpacing', 'ornamentGap', 'ornamentSize', 'patternSize', 'markerSize', 'pointSize'];
+const SIZE_KEYS = ['strokeWidth', 'casingWidth', 'waveAmp', 'waveLen', 'ornamentSpacing', 'ornamentGap', 'ornamentSize', 'patternSize', 'markerSize', 'pointSize', 'profileSize', 'profileGap'];
 
 /**
  * Escala por `k` lo que no son coordenadas y no sigue a la geometría: grosores

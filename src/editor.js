@@ -2149,6 +2149,10 @@ export class Editor {
           .slice()
           .reverse()
           .map((n) => ({ ...cloneNode(n), hIn: n.hOut ? { ...n.hOut } : null, hOut: n.hIn ? { ...n.hIn } : null })),
+        // los símbolos de perfil se quedan donde estaban sobre la línea
+        ...(s.style && (s.style.profilePos != null || s.style.profileHalfPos != null)
+          ? { style: { ...s.style, ...(s.style.profilePos != null ? { profilePos: 1 - s.style.profilePos } : {}), ...(s.style.profileHalfPos != null ? { profileHalfPos: 1 - s.style.profileHalfPos } : {}) } }
+          : {}),
       })),
     );
   }
