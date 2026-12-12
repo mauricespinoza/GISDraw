@@ -431,15 +431,31 @@ export class Panels {
     });
   }
 
+  /**
+   * Aplica un cambio de capas: `final = false` es un paso de arrastre (se ve
+   * pero no se apila); el `final` cierra el arrastre como un solo paso de
+   * deshacer que vuelve al valor de antes de empezar.
+   */
+  livePatch(next, final = true) {
+    const hist = this.app.history;
+    if (!final) {
+      if (!this.liveDrag) {
+        hist.begin();
+        this.liveDrag = true;
+      }
+      hist.preview(next);
+    } else if (this.liveDrag) {
+      hist.preview(next);
+      this.liveDrag = false;
+      hist.end();
+    } else hist.commit(next);
+  }
+
   layerRow(l, hasSel = false) {
     const app = this.app;
     const doc = this.doc;
     const active = l.id === doc.activeLayerId;
-    const set = (patch, final = true) => {
-      const next = updateLayer(this.doc, l.id, (x) => ({ ...x, ...patch }));
-      if (final) app.history.commit(next);
-      else app.history.preview(next);
-    };
+    const set = (patch, final = true) => this.livePatch(updateLayer(this.doc, l.id, (x) => ({ ...x, ...patch })), final);
     const kindIcon = h('span', { class: 'kind-ico', html: LAYER_ICONS[l.kind] || '' });
     const count = l.kind === 'vector' ? h('small', {}, `(${l.items.length})`) : null;
     const name = h(
@@ -560,9 +576,9 @@ export class Panels {
   groupRow(g, members, hasSel = false) {
     const app = this.app;
     const setGroup = (patch) => app.history.commit(updateGroup(this.doc, g.id, patch));
-    const setMembers = (patch) => {
+    const setMembers = (patch, final = true) => {
       const ids = new Set(members.map((m) => m.id));
-      app.history.commit({ ...this.doc, layers: this.doc.layers.map((l) => (ids.has(l.id) ? { ...l, ...patch } : l)) });
+      this.livePatch({ ...this.doc, layers: this.doc.layers.map((l) => (ids.has(l.id) ? { ...l, ...patch } : l)) }, final);
     };
     const anyVisible = members.some((m) => m.visible);
     const allLocked = members.length > 0 && members.every((m) => m.locked);
@@ -608,7 +624,30 @@ export class Panels {
     this.makeLayerDraggable(el, null, g.id);
     if (open) {
       const more = h('div', { class: 'more' });
+      // opacidad del grupo: fija la misma opacidad en todas sus capas
+      const ops = members.map((m) => m.opacity ?? 1);
+      const mixed = ops.some((o) => Math.abs(o - ops[0]) > 1e-6);
+      const [opR, opV] = slider({
+        min: 0,
+        max: 100,
+        value: Math.round((ops.length ? Math.max(...ops) : 1) * 100),
+        fmt: (v) => `${v}%`,
+        oninput: (v) => {
+          opV.classList.remove('mixed');
+          opV.title = '';
+          setMembers({ opacity: v / 100 }, false);
+        },
+        onchange: (v) => setMembers({ opacity: v / 100 }),
+      });
+      if (mixed) {
+        opV.classList.add('mixed');
+        opV.textContent = 'mixta';
+        opV.title = `Las capas tienen opacidades distintas (${ops.map((o) => `${Math.round(o * 100)}%`).join(', ')}). Al mover el deslizador todas quedan iguales.`;
+      }
+      opR.disabled = !members.length;
+      opR.title = 'Cambia la opacidad de todas las capas del grupo';
       more.append(
+        row('Opacidad', opR, opV),
         row('Resaltar nombre', colorSwatches(g.color, (c) => setGroup({ color: c }))),
         h(
           'div',
