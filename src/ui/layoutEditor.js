@@ -28,7 +28,6 @@ import { askConfirm, askText } from './dialog.js';
 import { loadScript } from '../io/loader.js';
 import { isGisLayer } from '../mode.js';
 import { jpegWithDpi, jpgQuality, mmToPx, pngWithDpi, rasterGridSize, rasterizeSvg, sizeProblem } from '../io/imageExport.js';
-import { fileSizeLabel } from '../io/zip.js';
 
 /** Nombre de archivo a partir del título de la lámina (ASCII, sin espacios). */
 export function fileBase(title) {
@@ -41,15 +40,10 @@ export function fileBase(title) {
   );
 }
 
-const extOf = (name) => (/\.[^.]+$/.exec(name) || [''])[0];
-
-/** ¿Puede este navegador abrir la hoja de compartir con este archivo? */
-function canShareFile(file) {
-  try {
-    return typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
-  } catch {
-    return false;
-  }
+/** Tamaño legible de un archivo: «850 KB», «3,2 MB». */
+export function fileSizeLabel(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1024 / 1024).toLocaleString('es-CL', { maximumFractionDigits: 1 })} MB`;
 }
 
 /** Codifica un canvas a data URL sin bloquear: toBlob (PNG, o JPEG si es opaco) y lectura asíncrona. */
@@ -1184,34 +1178,11 @@ export class LayoutEditor {
 
   /**
    * Arma el archivo de la lámina sin descargarlo: `{ blob, filename, mime }`.
-   * - `ai`: .ai compatible con PDF. Illustrator lo abre con doble clic y queda
-   *   todo editable (sin capas con nombre: para eso está el .jsx). Es binario,
-   *   así que WhatsApp y el correo lo mandan como documento sin tocarlo.
-   * - `jsx`: script de Illustrator con una capa por parte de la lámina.
-   * - `jsxzip`: el mismo script dentro de un .zip. Un .jsx suelto es TEXTO: al
-   *   compartirlo, el teléfono puede ofrecerlo a WhatsApp como mensaje (y
-   *   un mensaje de 1 MB no sale) y el correo suele bloquear los scripts.
+   * `jsx` es el script de Illustrator con una capa por parte de la lámina.
    */
   async makeFile(kind) {
     const L = this.L;
     const name = fileBase(L.title);
-    if (kind === 'jsxzip') {
-      const jsx = await this.makeFile('jsx');
-      const { makeZip } = await import('../io/zip.js');
-      const readme = [
-        'GISDrawer -> Illustrator',
-        '',
-        `1. Descomprime este .zip.`,
-        `2. En Illustrator: Archivo > Scripts > Otro script... y elige ${jsx.filename}`,
-        '3. Se crea el documento con una capa de Illustrator por cada capa de la lamina.',
-        '',
-      ].join('\r\n');
-      const bytes = await makeZip([
-        { name: jsx.filename, data: new Uint8Array(await jsx.blob.arrayBuffer()) },
-        { name: 'LEEME.txt', data: readme },
-      ]);
-      return { blob: new Blob([bytes], { type: 'application/zip' }), filename: `${name}_illustrator.zip`, mime: 'application/zip' };
-    }
     this.app.message(`Generando ${kind === 'jsx' ? 'script de Illustrator' : kind.toUpperCase()} a ${L.dpi} dpi…`, 0);
     const built = await this.build(L.dpi);
     const { svg, geometry } = built;
@@ -1235,11 +1206,11 @@ export class LayoutEditor {
       const bytes = new Uint8Array(await raw.arrayBuffer());
       return { blob: new Blob([jpg ? jpegWithDpi(bytes, L.dpi) : pngWithDpi(bytes, L.dpi)], { type: mime }), filename: `${name}.${kind}`, mime };
     }
-    if (kind === 'pdf' || kind === 'ai') {
+    if (kind === 'pdf') {
       await loadScript('vendor/jspdf.umd.min.js');
       await loadScript('vendor/svg2pdf.umd.min.js');
       const { jsPDF } = globalThis.jspdf;
-      // compress: los flujos de contenido van con Flate (el .ai/PDF pesa bastante menos)
+      // compress: los flujos de contenido van con Flate (el PDF pesa bastante menos)
       const pdf = new jsPDF({ orientation: geometry.W > geometry.H ? 'landscape' : 'portrait', unit: 'mm', format: [geometry.W, geometry.H], compress: true });
       const el = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
       // svg2pdf necesita el SVG en el documento para resolver estilos
@@ -1252,11 +1223,7 @@ export class LayoutEditor {
         holder.remove();
       }
       pdf.setProperties({ title: L.title || 'Mapa', creator: 'GISDrawer' });
-      const blob = pdf.output('blob');
-      // el .ai «compatible con PDF» es un PDF: Illustrator lo abre igual que los suyos guardados sin datos privados
-      return kind === 'ai'
-        ? { blob: new Blob([blob], { type: 'application/illustrator' }), filename: `${name}.ai`, mime: 'application/illustrator' }
-        : { blob, filename: `${name}.pdf`, mime: 'application/pdf' };
+      return { blob: pdf.output('blob'), filename: `${name}.pdf`, mime: 'application/pdf' };
     }
     throw new Error(`Formato desconocido: ${kind}`);
   }
@@ -1265,44 +1232,9 @@ export class LayoutEditor {
     const f = await this.makeFile(kind);
     download(f.blob, f.filename, f.mime);
     const size = fileSizeLabel(f.blob.size);
-    if (kind === 'jsx') this.app.message(`Script de Illustrator descargado (${size}): en Illustrator, Archivo → Scripts → Otro script… y elige el archivo. Crea una capa por cada capa de la lámina. Para mandarlo por WhatsApp o correo usa «.jsx en .zip».`, 9000);
-    else if (kind === 'jsxzip') this.app.message(`Script de Illustrator en .zip descargado (${size}): listo para WhatsApp o correo. Quien lo reciba lo descomprime y lo ejecuta en Illustrator (Archivo → Scripts → Otro script…).`, 9000);
-    else if (kind === 'ai') this.app.message(`Illustrator .ai exportado (${size}): se abre con doble clic en Illustrator y se puede mandar por WhatsApp como documento.`, 7000);
+    if (kind === 'jsx') this.app.message(`Script de Illustrator descargado (${size}): en Illustrator, Archivo → Scripts → Otro script… y elige el archivo. Crea una capa por cada capa de la lámina.`, 9000);
     else this.app.message(`${kind.toUpperCase()} exportado (${size})`);
     return f;
-  }
-
-  /**
-   * Compartir (WhatsApp, Mail, AirDrop…) con la hoja del sistema. Armar el
-   * archivo toma segundos y el navegador solo abre la hoja dentro de un toque
-   * reciente, así que va en dos pasos: este prepara el archivo y deja en el
-   * panel el botón «Enviar…», que lo comparte al tocarlo.
-   */
-  async prepareShare(kind) {
-    const f = await this.makeFile(kind);
-    const file = new File([f.blob], f.filename, { type: f.mime });
-    this.shareFile = { file, kind };
-    this.app.message(`${f.filename} listo (${fileSizeLabel(file.size)}): toca «Enviar…» para elegir WhatsApp u otra app`, 6000);
-    this.app.panels?.render();
-  }
-
-  async sendShared() {
-    const s = this.shareFile;
-    if (!s) return;
-    const data = { files: [s.file], title: s.file.name };
-    if (!canShareFile(s.file)) {
-      // el sistema no comparte ese tipo de archivo: se descarga y se adjunta desde WhatsApp (📎 → Documento)
-      download(s.file, s.file.name, s.file.type);
-      this.app.message(`Este navegador no comparte archivos ${extOf(s.file.name)} directamente: se descargó. En WhatsApp, 📎 → Documento y elígelo.`, 9000);
-      return;
-    }
-    try {
-      await navigator.share(data);
-      this.shareFile = null;
-      this.app.panels?.render();
-    } catch (e) {
-      if (e?.name !== 'AbortError') this.app.message(`No se pudo compartir: ${e.message}`, 6000);
-    }
   }
 
   /** Armonía de tamaños entre la escala de referencia del dibujo y la de la lámina. */
@@ -1421,35 +1353,8 @@ export class LayoutEditor {
         ),
         row('Calidad JPG (%)', num(jpgQuality(L), (x) => this.set({ jpgQuality: jpgQuality({ jpgQuality: x }) }), { step: 1, min: 10, max: 100, slide: [10, 100] })),
         h('p', { class: 'hint' }, 'El JPG pesa mucho menos que el PNG pero no tiene transparencia: sale con fondo blanco. 90–95 % casi no se distingue del original; bajo 75 % se notan artefactos en textos y líneas finas.'),
-        h(
-          'div',
-          { class: 'grid-btns one' },
-          btn('Illustrator (.ai)', () => this.exportAs('ai').catch((e) => this.app.message(e.message, 6000)), 'primary'),
-          btn('Illustrator con capas (.jsx)', () => this.exportAs('jsx').catch((e) => this.app.message(e.message, 6000)), 'primary'),
-          btn('Capas .jsx en .zip (WhatsApp, correo)', () => this.exportAs('jsxzip').catch((e) => this.app.message(e.message, 6000))),
-        ),
-        h(
-          'p',
-          { class: 'hint' },
-          'El .ai se abre con doble clic en Illustrator, todo editable pero sin capas con nombre, y viaja por WhatsApp como documento. El script .jsx (Archivo → Scripts → Otro script… en Illustrator) arma el documento con una capa real de Illustrator por cada capa de la lámina; como es texto, WhatsApp y el correo lo tratan mal suelto: mándalo en .zip. El SVG también lleva un grupo con nombre por capa.',
-        ),
-        typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-          ? h(
-              'div',
-              { class: 'share-row' },
-              row(
-                'Compartir',
-                select({ ai: 'Illustrator (.ai)', jsxzip: 'Capas (.jsx en .zip)', pdf: 'PDF', jpg: 'JPG' }, this.shareKind || 'ai', (v) => {
-                  this.shareKind = v;
-                  this.shareFile = null;
-                  this.app.panels?.render();
-                }),
-              ),
-              this.shareFile
-                ? btn(`Enviar ${extOf(this.shareFile.file.name)} (${fileSizeLabel(this.shareFile.file.size)})…`, () => this.sendShared(), 'primary')
-                : btn('Preparar para WhatsApp…', () => this.prepareShare(this.shareKind || 'ai').catch((e) => this.app.message(e.message, 6000))),
-            )
-          : null,
+        btn('Illustrator con capas (.jsx)', () => this.exportAs('jsx').catch((e) => this.app.message(e.message, 6000)), 'primary'),
+        h('p', { class: 'hint' }, 'El SVG lleva un grupo con nombre por cada capa de la lámina. El script .jsx (Archivo → Scripts → Otro script… en Illustrator) arma el documento con una capa real de Illustrator por cada una: capas del mapa, etiquetas, grilla, marco, título, leyenda…'),
         btn('Actualizar vista previa', () => this.schedule(0)),
       ),
     ].filter(Boolean);
