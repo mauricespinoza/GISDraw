@@ -28,7 +28,7 @@ import { download } from '../io/store.js';
 import { askConfirm, askText } from './dialog.js';
 import { loadScript } from '../io/loader.js';
 import { isGisLayer } from '../mode.js';
-import { jpegWithDpi, jpgQuality, mmToPx, pngWithDpi, rasterGridSize, rasterizeSvg, sizeProblem } from '../io/imageExport.js';
+import { jpegWithDpi, jpgQuality, mmToPx, paintFrame, pngWithDpi, rasterGridSize, rasterizeSvg, sizeProblem } from '../io/imageExport.js';
 
 /** Nombre de archivo a partir del título de la lámina (ASCII, sin espacios). */
 export function fileBase(title) {
@@ -1312,7 +1312,9 @@ export class LayoutEditor {
   async makeFile(kind) {
     const L = this.L;
     const name = fileBase(L.title);
-    this.app.message(`Generando ${kind === 'jsx' ? 'script de Illustrator' : kind.toUpperCase()} a ${L.dpi} dpi…`, 0);
+    const what = kind === 'jsx' ? 'script de Illustrator' : kind.toUpperCase();
+    this.app.message(`Generando ${what} a ${L.dpi} dpi: relieve y capas raster…`, 0);
+    await paintFrame();
     const built = await this.build(L.dpi);
     const { svg, geometry } = built;
     if (kind === 'svg') return { blob: new Blob([svg], { type: 'image/svg+xml' }), filename: `${name}.svg`, mime: 'image/svg+xml' };
@@ -1326,10 +1328,13 @@ export class LayoutEditor {
       const hPx = mmToPx(geometry.H, L.dpi);
       const tooBig = sizeProblem(wPx, hPx);
       if (tooBig) throw new Error(tooBig);
+      this.app.message(`Generando ${what}: dibujando la lámina (${wPx.toLocaleString('es-CL')} × ${hPx.toLocaleString('es-CL')} px)…`, 0);
+      await paintFrame();
       // fondo blanco siempre: el JPG no tiene transparencia (y el PNG de la lámina sale opaco como el papel)
       const canvas = await rasterizeSvg(svg, wPx, hPx, { background: '#ffffff' });
       const jpg = kind === 'jpg';
       const mime = jpg ? 'image/jpeg' : 'image/png';
+      this.app.message(`Generando ${what}: comprimiendo la imagen…`, 0);
       const raw = await new Promise((res) => canvas.toBlob(res, mime, jpg ? jpgQuality(L) / 100 : undefined));
       if (!raw || raw.type !== mime) throw new Error(`No se pudo codificar la imagen ${kind.toUpperCase()}`);
       const bytes = new Uint8Array(await raw.arrayBuffer());
