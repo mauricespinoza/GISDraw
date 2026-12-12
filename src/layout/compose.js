@@ -63,6 +63,7 @@ export function defaultLayout(doc, view) {
     elevbarTitle: 'Elevación (m s.n.m.)',
     elevbarOpacity: 0.85, // opacidad del fondo blanco de la barra de elevación (0 = transparente)
     scalebar: true,
+    scalebarHalo: false, // halo blanco en los rótulos de la escala gráfica (útil sin fondo)
     scaleParts: 0, // tramos de la escala gráfica; 0 = automático (4 o 5) // escala gráfica (barra)
     scalenum: true, // escala numérica (1:25.000)
     scalebarBg: null, // fondo sólido de la escala gráfica: null = automático (solo si va sobre el mapa)
@@ -624,7 +625,10 @@ export function scaleBarSvg(L, x, y, maxW, font, bg = '') {
   const every = seg >= 7 ? 1 : sp.parts % 2 === 0 ? sp.parts / 2 : sp.parts;
   for (let i = 0; i <= sp.parts; i++) {
     if (i % every && i !== sp.parts) continue;
-    labels.push(`<text x="${r2(x + i * seg)}" y="${r2(y + 4.6)}" font-family="${font}" font-size="2.4" text-anchor="middle">${sp.fmt((sp.totalM * i) / sp.parts)}${i === sp.parts ? ` ${sp.unit}` : ''}</text>`);
+    const t = `x="${r2(x + i * seg)}" y="${r2(y + 4.6)}" font-family="${font}" font-size="2.4" text-anchor="middle">${sp.fmt((sp.totalM * i) / sp.parts)}${i === sp.parts ? ` ${sp.unit}` : ''}</text>`;
+    // halo blanco (copia con trazo debajo; no depende de paint-order, que el PDF ignora) para leerse sobre el mapa sin fondo
+    if (L.scalebarHalo) labels.push(`<text stroke="#fff" stroke-width="0.7" stroke-linejoin="round" fill="#fff" ${t}`);
+    labels.push(`<text ${t}`);
   }
   return `<g>${bg}${parts.join('')}${labels.join('')}</g>`;
 }

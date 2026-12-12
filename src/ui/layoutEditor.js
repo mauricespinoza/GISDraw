@@ -1398,6 +1398,7 @@ export class LayoutEditor {
         L.elevbar ? row('Título barra', text(L.elevbarTitle ?? 'Elevación (m s.n.m.)', set('elevbarTitle'))) : null,
         L.elevbar && !g0.side ? row('Opacidad del fondo (%)', num(Math.round(elevbarOpacity(L) * 100), (x) => this.set({ elevbarOpacity: Math.min(100, Math.max(0, +x || 0)) / 100 }), { step: 5, min: 0, slide: [0, 100] })) : null,
         check('Escala gráfica (barra)', L.scalebar, set('scalebar')),
+        L.scalebar ? check('Halo blanco en los rótulos de la escala', !!L.scalebarHalo, set('scalebarHalo')) : null,
         L.scalebar ? row('Tramos de la barra', select({ 0: 'Automático', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5' }, String(L.scaleParts || 0), (x) => this.set({ scaleParts: +x || 0 }))) : null,
         L.scalebar ? check('Fondo sólido bajo la escala gráfica', L.scalebarBg ?? !g0.side, set('scalebarBg')) : null,
         check('Escala numérica (1:…)', L.scalenum ?? L.scalebar, set('scalenum')),

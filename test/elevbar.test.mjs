@@ -75,5 +75,7 @@ ok(scaleBarSpec(3520000, 80).parts === 5, 'tramos automáticos sin cambios');
 const two = scaleBarSpec(3520000, 80, 2);
 ok(two.parts === 2 && two.totalM === scaleBarSpec(3520000, 80).totalM, 'dos tramos con el mismo largo total');
 ok((scaleBarSvg({ scale: 3520000, scaleParts: 2 }, 0, 0, 80, 'Arial').match(/<rect/g) || []).length === 2, 'la barra dibuja dos tramos');
+ok(!scaleBarSvg({ scale: 3520000 }, 0, 0, 80, 'Arial').includes('stroke="#fff"'), 'sin halo por defecto');
+ok(scaleBarSvg({ scale: 3520000, scalebarHalo: true }, 0, 0, 80, 'Arial').includes('stroke="#fff"'), 'halo blanco en los rótulos si se pide');
 console.log(`elevbar: ${pass} ok, ${fail} fallos`);
 if (fail) process.exit(1);
