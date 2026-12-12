@@ -1852,10 +1852,13 @@ body {
 }
 
 /* barra superior en pantallas medianas: sin el nombre junto al logo y con botones más compactos */
-@media (max-width: 1280px) {
+@media (max-width: 1440px) {
   #topbar .brand span {
     display: none;
   }
+}
+
+@media (max-width: 1280px) {
 
   #topbar .tb:not(.icon) {
     padding: 0 8px;
@@ -1894,7 +1897,7 @@ body {
 }
 
 @media (max-width: 800px) {
-  /* la ayuda sigue en Archivo → Vista */
+  /* la ayuda sigue en ⚙ Opciones → Ayuda */
   #topbar #btn-help {
     display: none;
   }
@@ -1915,6 +1918,35 @@ body {
 
   #topbar .tb:not(.icon) {
     padding: 0 6px;
+  }
+}
+
+/* Archivo / Importar / Exportar: con texto en pantallas anchas; con poco ancho quedan con su ícono
+   (Importar y Exportar desde 1280 px, Archivo desde 900 px). La ayuda sigue en ⚙ Opciones. */
+#topbar .mico {
+  display: none;
+}
+
+@media (max-width: 1280px) {
+  #topbar #btn-import .mico,
+  #topbar #btn-export .mico {
+    display: inline;
+  }
+
+  #topbar #btn-import .mlbl,
+  #topbar #btn-export .mlbl,
+  #topbar #btn-help {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  #topbar #btn-file .mico {
+    display: inline;
+  }
+
+  #topbar #btn-file .mlbl {
+    display: none;
   }
 }
 
@@ -2033,7 +2065,7 @@ body {
 }
 
 /* con poco ancho los interruptores de la barra quedan solo con su ícono (el nombre sale al pasar el cursor) */
-@media (max-width: 1200px) {
+@media (max-width: 1600px) {
   #topbar .tb .lbl {
     display: none;
   }
@@ -2427,10 +2459,4 @@ body {
 .gwarn {
   color: #a3341f;
   font-weight: 600;
-}
-
-.share-row {
-  display: grid;
-  gap: 6px;
-  margin-top: 6px;
 }

@@ -1,7 +1,7 @@
 /**
  * Importar desde Google Drive.
  *
- * Dos caminos, según lo configurado (Archivo → Configurar Google Drive):
+ * Dos caminos, según lo configurado (⚙ Opciones → Cuenta de Google y Drive):
  * - Selector de Google (Picker) con inicio de sesión: elige cualquier archivo
  *   de «Mi unidad», «Compartidos conmigo» o unidades compartidas. Necesita un
  *   ID de cliente OAuth (tipo «Aplicación web», con el origen de la app entre
@@ -186,7 +186,7 @@ async function driveFetch(url, { apiKey, useToken }) {
   let u = url;
   if (useToken && token) headers.Authorization = `Bearer ${token.value}`;
   else if (apiKey) u += `${u.includes('?') ? '&' : '?'}key=${encodeURIComponent(apiKey)}`;
-  else throw new Error('Falta la clave de API de Google (Archivo → Configurar Google Drive)');
+  else throw new Error('Falta la clave de API de Google (⚙ Opciones → Cuenta de Google y Drive)');
   const res = await fetch(u, { headers });
   if (!res.ok) {
     let msg = '';
