@@ -5,7 +5,7 @@
  */
 
 import { PALETTES, compose, customFrom, hexRgb, paletteDef, paletteLUT, paletteStops, rgbHex } from '../src/raster/hillshade.js';
-import { composeLayout, defaultLayout, elevationLegend, elevBarSvg, scaleBarSpec, scaleBarSvg } from '../src/layout/compose.js';
+import { composeLayout, defaultLayout, elevationLegend, elevBarSvg, scaleBarHeight, scaleBarSpec, scaleBarSpecFor, scaleBarSvg } from '../src/layout/compose.js';
 import { makeRasterLayer, newDocument } from '../src/doc.js';
 
 let pass = 0;
@@ -72,6 +72,17 @@ const two = scaleBarSpec(3520000, 80, 2);
 ok(two.parts === 2 && two.totalM === scaleBarSpec(3520000, 80).totalM, 'dos tramos con el mismo largo total');
 ok((scaleBarSvg({ scale: 3520000, scaleParts: 2 }, 0, 0, 80, 'Arial').match(/<rect/g) || []).length === 2, 'la barra dibuja dos tramos');
 ok(!scaleBarSvg({ scale: 3520000 }, 0, 0, 80, 'Arial').includes('stroke="#fff"'), 'sin halo por defecto');
+// divisiones por defecto, alto y tamaño que recalcula la distancia
+ok((scaleBarSvg({ scale: 3520000 }, 0, 0, 80, 'Arial').match(/<rect/g) || []).length === 2, 'por defecto dos bloques negro/blanco');
+ok((scaleBarSvg({ scale: 3520000, scaleParts: 4 }, 0, 0, 80, 'Arial').match(/<rect/g) || []).length === 4, 'divisiones elegidas');
+ok(scaleBarSvg({ scale: 100000, scaleBarHeight: 3 }, 0, 0, 80, 'Arial').includes('height="3"'), 'alto de la barra');
+ok(scaleBarHeight({}) === 1.6, 'alto por defecto 1.6 mm');
+for (const s of [0.6, 0.8, 1, 1.3, 2]) {
+  const sp = scaleBarSpecFor({ scale: 3520000, scales: { scalebar: { s, a: [0, 0] } } }, 80);
+  const shownMm = sp.mm * s; // el elemento se dibuja escalado por s
+  ok(Math.abs((shownMm * 3520000) / 1000 - sp.totalM) < 1e-6, `escalada ×${s} la barra mide lo que dice (${sp.totalM / 1000} km)`);
+}
+ok(scaleBarSpecFor({ scale: 3520000, scales: { scalebar: { s: 2 } } }, 80).totalM > scaleBarSpecFor({ scale: 3520000 }, 80).totalM, 'más grande representa más distancia');
 ok(scaleBarSvg({ scale: 3520000, scalebarHalo: true }, 0, 0, 80, 'Arial').includes('stroke="#fff"'), 'halo blanco en los rótulos si se pide');
 console.log(`elevbar: ${pass} ok, ${fail} fallos`);
 if (fail) process.exit(1);

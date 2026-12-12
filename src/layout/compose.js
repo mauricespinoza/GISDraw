@@ -72,7 +72,8 @@ export function defaultLayout(doc, view) {
     elevbarTitle: 'Elevación (m s.n.m.)',
     scalebar: true,
     scalebarHalo: false, // halo blanco en los rótulos de la escala gráfica (útil sin fondo)
-    scaleParts: 0, // tramos de la escala gráfica; 0 = automático (4 o 5)
+    scaleParts: 2, // tramos de la escala gráfica (bloques negro/blanco); 0 = automático (4 o 5)
+    scaleBarHeight: 1.6, // alto de la barra de la escala gráfica (mm)
     scalenum: true, // escala numérica (1:25.000)
     scalebarBg: null, // (antiguo) fondo de la escala gráfica; ahora elementBg.scalebar
     scalenumBg: null, // (antiguo) ídem, escala numérica
@@ -134,6 +135,23 @@ export function scaleBarSpec(scale, maxMm, fixedParts = 0) {
   if (fixedParts >= 1) parts = Math.round(fixedParts);
   const unitKm = total >= 1000;
   return { totalM: total, parts, mm: (total * 1000) / scale, unit: unitKm ? 'km' : 'm', fmt: (m) => (unitKm ? `${+(m / 1000).toFixed(2)}` : `${Math.round(m)}`) };
+}
+
+/**
+ * Escala gráfica según el layout. Al agrandar o achicar el elemento (L.scales.scalebar.s)
+ * el dibujo se escala, así que la barra se arma para la escala efectiva (escala × s):
+ * una vez escalada mide lo que dice su rótulo, y la distancia representada se recalcula
+ * con el nuevo tamaño en vez de quedar fija.
+ */
+export function scaleBarSpecFor(L, maxMm) {
+  const s = +L.scales?.scalebar?.s || 1;
+  return scaleBarSpec(L.scale * s, maxMm, L.scaleParts ?? 2);
+}
+
+/** Alto de la barra de la escala gráfica (mm). */
+export function scaleBarHeight(L) {
+  const v = Number(L.scaleBarHeight);
+  return L.scaleBarHeight == null || !Number.isFinite(v) ? 1.6 : Math.min(20, Math.max(0.3, v));
 }
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -437,7 +455,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     const n = northArrow(L.northStyle, cx, cy, centerRot, font, sc);
     element('north', 'Norte', n.svg, n.box);
   };
-  const scaleBox = (sp, x, y) => ({ x: x - 2.5, y: y - 1.2, w: sp.mm + 10, h: 7.2 });
+  const scaleBox = (maxW, x, y) => ({ x: x - 2.5, y: y - 1.2, w: scaleBarSpecFor(L, maxW).mm + 10, h: scaleBarHeight(L) + 5.6 });
   const numBox = (cx, y) => ({ x: cx - 16, y: y - 3.1, w: 32, h: 4.2 });
   if (g.side) {
     if (L.legend) {
@@ -447,8 +465,8 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     const blockY = g.fy + g.fh - 48;
     if (L.north) north(sideX + 10, blockY + 12, 1);
     const bx0 = sideX + 22;
-    const sp0 = scaleBarSpec(L.scale, g.side - 24, L.scaleParts);
-    if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx0, blockY + 6, g.side - 24, font), scaleBox(sp0, bx0, blockY + 6));
+    const sp0 = scaleBarSpec(L.scale, g.side - 24);
+    if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx0, blockY + 6, g.side - 24, font), scaleBox(g.side - 24, bx0, blockY + 6));
     if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx0 + sp0.mm / 2, blockY + 4.6, font), numBox(bx0 + sp0.mm / 2, blockY + 4.6));
     const inf = info(sideX, blockY + 26, g.side);
     if (inf) element('info', 'Datos', inf.svg, { x: sideX, y: blockY + 26, w: g.side, h: inf.h + 1 });
@@ -458,8 +476,8 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     const by = g.fy + g.fh - 22;
     if (L.north) north(bx + 7, by + 8, 0.8);
     const sw = Math.min(80, g.fw - 30);
-    const sp1 = scaleBarSpec(L.scale, sw, L.scaleParts);
-    if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx + 20, by + 8, sw, font), scaleBox(sp1, bx + 20, by + 8));
+    const sp1 = scaleBarSpec(L.scale, sw);
+    if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx + 20, by + 8, sw, font), scaleBox(sw, bx + 20, by + 8));
     if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx + 20 + sp1.mm / 2, by + 3.5, font), numBox(bx + 20 + sp1.mm / 2, by + 3.5));
     if (elev) element('elevbar', 'Barra de elevación', elevBarSvg(L, elev, bx - 2, by - 46, font), elevBarBox(L, bx - 2, by - 46));
     if (L.showInfo !== false) {
@@ -828,18 +846,19 @@ export function elevBarSvg(L, elev, x, y, font) {
 
 /** Escala gráfica: barra alternada con sus cotas. */
 export function scaleBarSvg(L, x, y, maxW, font) {
-  const sp = scaleBarSpec(L.scale, maxW, L.scaleParts);
+  const sp = scaleBarSpecFor(L, maxW);
+  const bh = scaleBarHeight(L);
   const seg = sp.mm / sp.parts;
   const parts = [];
   for (let i = 0; i < sp.parts; i++) {
-    parts.push(`<rect x="${r2(x + i * seg)}" y="${r2(y)}" width="${r2(seg)}" height="1.6" fill="${i % 2 ? '#fff' : '#000'}" stroke="#000" stroke-width="0.2"/>`);
+    parts.push(`<rect x="${r2(x + i * seg)}" y="${r2(y)}" width="${r2(seg)}" height="${r2(bh)}" fill="${i % 2 ? '#fff' : '#000'}" stroke="#000" stroke-width="0.2"/>`);
   }
   const labels = [];
   // rótulos intermedios solo si caben; si no, 0, la mitad (si existe) y el final
   const every = seg >= 7 ? 1 : sp.parts % 2 === 0 ? sp.parts / 2 : sp.parts;
   for (let i = 0; i <= sp.parts; i++) {
     if (i % every && i !== sp.parts) continue;
-    const t = `x="${r2(x + i * seg)}" y="${r2(y + 4.6)}" font-family="${font}" font-size="2.4" text-anchor="middle">${sp.fmt((sp.totalM * i) / sp.parts)}${i === sp.parts ? ` ${sp.unit}` : ''}</text>`;
+    const t = `x="${r2(x + i * seg)}" y="${r2(y + bh + 3)}" font-family="${font}" font-size="2.4" text-anchor="middle">${sp.fmt((sp.totalM * i) / sp.parts)}${i === sp.parts ? ` ${sp.unit}` : ''}</text>`;
     // halo blanco (copia con trazo debajo; no depende de paint-order, que el PDF ignora) para leerse sobre el mapa sin fondo
     if (L.scalebarHalo) labels.push(`<text stroke="#fff" stroke-width="0.7" stroke-linejoin="round" fill="#fff" ${t}`);
     labels.push(`<text ${t}`);
