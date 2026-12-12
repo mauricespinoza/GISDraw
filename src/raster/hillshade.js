@@ -31,6 +31,10 @@ export function hillshade(z, w, h, cell, opts = {}) {
   const weights = multidirectional ? [0.25, 0.25, 0.25, 0.25] : [1];
   const azRad = azimuths.map((a) => (((360 - a + 90) % 360) * DEG));
   const k = zFactor / (8 * cell);
+  const nAz = azRad.length;
+  const ca = azRad.map(Math.cos);
+  const sa = azRad.map(Math.sin);
+  const wz = weights;
 
   const at = (x, y) => {
     const xx = x < 0 ? 0 : x >= w ? w - 1 : x;
@@ -64,20 +68,11 @@ export function hillshade(z, w, h, cell, opts = {}) {
       if (i !== i) i = e;
       const dzdx = (c + 2 * f + i - (a + 2 * d + g)) * k;
       const dzdy = (g + 2 * hh + i - (a + 2 * b + c)) * k;
-      const slope = Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy));
-      let aspect;
-      if (dzdx !== 0) {
-        aspect = Math.atan2(dzdy, -dzdx);
-        if (aspect < 0) aspect += 2 * Math.PI;
-      } else {
-        aspect = dzdy > 0 ? Math.PI / 2 : dzdy < 0 ? 1.5 * Math.PI : 0;
-      }
-      const cs = Math.cos(slope);
-      const ss = Math.sin(slope);
+      // forma cerrada de cosZ·cos(pendiente) + sinZ·sin(pendiente)·cos(azimut − orientación):
+      // misma cifra sin atan/atan2/sin/cos por celda (la lámina a 300 dpi tiene millones de celdas)
+      const inv = 1 / Math.sqrt(1 + dzdx * dzdx + dzdy * dzdy);
       let s = 0;
-      for (let j = 0; j < azRad.length; j++) {
-        s += weights[j] * (cosZ * cs + sinZ * ss * Math.cos(azRad[j] - aspect));
-      }
+      for (let j = 0; j < nAz; j++) s += wz[j] * (cosZ + sinZ * (sa[j] * dzdy - ca[j] * dzdx)) * inv;
       out[y * w + x] = s < 0 ? 0 : s > 1 ? 1 : s;
     }
   }

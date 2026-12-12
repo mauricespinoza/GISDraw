@@ -290,8 +290,14 @@ export async function computeHillshadeImage(v, settings, appSettings, signal, on
     sample = await terrariumSampler(bbox, z, signal);
   }
   if (signal?.aborted) return null;
+  // entre paso y paso se suelta el hilo principal: la interfaz no queda congelada segundos seguidos
+  const breathe = () => new Promise((r) => setTimeout(r, 0));
   const elev = sampleGrid(sample, x0, y0, cell, w, h);
+  await breathe();
+  if (signal?.aborted) return null;
   const shade = s.shadeStrength > 0 ? hillshade(elev, w, h, cell, s) : null;
+  await breathe();
+  if (signal?.aborted) return null;
   const range = s.rangeMode === 'manual' ? { min: s.min, max: s.max } : elevationRange(elev);
   const rgba = compose(elev, shade, w, h, s, range);
   return { rgba, w, h, x0, y0, cell, res, range, elev };

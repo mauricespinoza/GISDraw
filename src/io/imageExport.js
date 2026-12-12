@@ -64,6 +64,24 @@ export const jpgQuality = (L) => {
   return Number.isFinite(q) && q > 0 ? Math.max(10, Math.min(100, q)) : 92;
 };
 
+/**
+ * Deja que el navegador pinte (p. ej. el mensaje de avance) antes de un paso pesado
+ * en el hilo principal. Con tope de tiempo: en una pestaña oculta no hay cuadros.
+ */
+export function paintFrame() {
+  return new Promise((resolve) => {
+    let done = false;
+    const go = () => {
+      if (!done) {
+        done = true;
+        resolve();
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(go, 0));
+    setTimeout(go, 100);
+  });
+}
+
 export async function rasterizeSvg(svg, wPx, hPx, { background = '#ffffff', willReadFrequently = false } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = wPx;

@@ -3830,14 +3830,17 @@ class App {
   }
 
   async exportImage(rect, { format, dpi, quality = 92, background = 'white' }) {
-    const { IMAGE_FORMATS, buildTiff, jpegWithDpi, mmToPx, pngWithDpi, rasterizeSvg } = await import('./io/imageExport.js');
+    const { IMAGE_FORMATS, buildTiff, jpegWithDpi, mmToPx, paintFrame, pngWithDpi, rasterizeSvg } = await import('./io/imageExport.js');
     const fmt = IMAGE_FORMATS[format];
     const transparent = fmt.alpha && background === 'transparent';
-    this.message(`Generando imagen ${format.toUpperCase()} a ${dpi} dpi…`, 0);
+    this.message(`Generando imagen ${format.toUpperCase()} a ${dpi} dpi: relieve y capas raster…`, 0);
     try {
+      await paintFrame();
       const { svg, geometry } = await this.layout.renderRegion(rect, { dpi, transparent });
       const wPx = mmToPx(geometry.W, dpi);
       const hPx = mmToPx(geometry.H, dpi);
+      this.message(`Generando imagen ${format.toUpperCase()}: dibujando ${wPx.toLocaleString('es-CL')} × ${hPx.toLocaleString('es-CL')} px…`, 0);
+      await paintFrame();
       const canvas = await rasterizeSvg(svg, wPx, hPx, { background: transparent ? null : '#ffffff', willReadFrequently: format === 'tiff' });
       const ctx = canvas.getContext('2d');
       let blob;
