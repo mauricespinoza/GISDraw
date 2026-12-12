@@ -6,6 +6,7 @@
  */
 
 import { fromBase64, packProject, referencedFiles, toBase64, unpackFiles } from '../src/io/project.js';
+import { isAppleTouch, looksLikeProject } from '../src/io/store.js';
 import { makeRasterLayer, makeVectorLayer, newDocument, addLayer, normalizeDoc } from '../src/doc.js';
 
 let pass = 0;
@@ -82,6 +83,13 @@ ok(bad.count === 0 && bad.missing.length === 3, 'si el almacén falla, se avisa 
   ok(files2.size === 1 && files2.has('Fdem'), 'al abrir, solo el incrustado viene con contenido');
   ok(raw2.driveAssets?.Fimg?.driveId === 'drv123' && raw2.driveAssets.Fimg.bounds.join() === '1,2,3,4', 'el enlazado queda en driveAssets para bajarlo de Drive');
 }
+
+// abrir proyectos con la extensión cambiada (iPad/Safari)
+ok(looksLikeProject('{"app":"GISDrawer","version":1,"layers":[]}'), 'reconoce un proyecto por su contenido');
+ok(!looksLikeProject('{"type":"FeatureCollection","features":[]}'), 'un GeoJSON no es proyecto');
+ok(!looksLikeProject('{"app":"GISDrawer","layers":'), 'JSON roto no es proyecto');
+ok(!looksLikeProject('hola'), 'texto cualquiera no es proyecto');
+ok(isAppleTouch() === false, 'en Node no es iPad');
 
 console.log(`${pass} comprobaciones OK${fail ? `, ${fail} FALLOS` : ''}`);
 if (fail) process.exit(1);
