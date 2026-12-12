@@ -12,7 +12,7 @@ import { adjustRuns } from '../richText.js';
 import { BLEND_MODES, defaultLabels, findLayer, makeRasterLayer, makeVectorLayer, addLayer, removeLayer, removeLayers, moveLayerTo, moveGroupNextTo, groupLayers, ungroupLayers, updateGroup, findGroup, groupMembers, setLayerGroup, duplicateLayer, updateLayer, mapShapes, layerOfShape, layerColor } from '../doc.js';
 import { DASHES, MARKERS, POINT_SHAPES, defaultStyle, textMeasurer } from '../style.js';
 import { ORNAMENTS, ORNAMENT_LIMITS, ornamentDefaults } from '../ornaments.js';
-import { PROFILE_DIP, PROFILE_STRIKE, PROFILE_LIMITS, dipOf, profileDefaults, profilePreview } from '../profileSymbols.js';
+import { PROFILE_DIP, PROFILE_STRIKE, PROFILE_LIMITS, dipOf, profileDefaults, profileHaloDefaults, profilePreview } from '../profileSymbols.js';
 import { PATTERNS, PATTERN_GROUPS, patternPreview } from '../patterns.js';
 import { BASEMAPS } from '../raster/basemap.js';
 import { DEM_SOURCES, OPENTOPO_TYPES } from '../raster/dem.js';
@@ -936,7 +936,10 @@ export class Panels {
       any ? row('Tamaño', ...slider({ min: Math.round(lim.size.min * 100), max: Math.round(lim.size.max * 100), value: Math.round((s.profileSize || 1) * 100), fmt: (v) => `${v}%`, oninput: (v) => live('profileSize')(v / 100), onchange: (v) => fin('profileSize')(v / 100) })) : null,
       any ? row('Dist. a la traza (mm)', num(s.profileGap ?? 0.6, fin('profileGap'), { step: lim.gap.step, min: lim.gap.min, max: lim.gap.max, slide: [lim.gap.min, lim.gap.max], oninput: live('profileGap') })) : null,
       any ? row('Color', check('Distinto al trazo', !!s.profileColor, (v) => edit({ profileColor: v ? col : '' })), s.profileColor ? color(s.profileColor, live('profileColor'), fin('profileColor')) : null) : null,
-      h('p', { class: 'hint' }, 'Para fallas en cortes y perfiles. La media flecha va junto a la traza en el bloque colgante (el que queda sobre la falla): inversa con media punta sólida arriba, normal con media punta hueca abajo, e invertida con las dos en la misma línea. Rumbo: ⊙ el bloque viene hacia ti, ⊗\uFE0E se aleja. Manteo y rumbo se combinan para fallas oblicuas. Arriba y abajo son los de la hoja: no importa el sentido en que dibujaste la línea.'),
+      any ? row('Halo símbolos', check('Activado', !!s.profileHalo, (v) => edit(v ? { profileHalo: true, ...profileHaloDefaults(s) } : { profileHalo: false })), s.profileHalo ? color(s.profileHaloColor || '#ffffff', live('profileHaloColor'), fin('profileHaloColor')) : null) : null,
+      any && s.profileHalo ? row('Ancho halo (mm)', num(s.profileHaloWidth ?? 0.4, fin('profileHaloWidth'), { step: lim.haloWidth.step, min: lim.haloWidth.min, max: lim.haloWidth.max, slide: [lim.haloWidth.min, 1.5], oninput: live('profileHaloWidth') })) : null,
+      any && s.profileHalo ? row('Opacidad halo', ...slider({ min: 0, max: 100, value: Math.round((s.profileHaloOpacity ?? 1) * 100), fmt: (v) => `${v}%`, oninput: (v) => live('profileHaloOpacity')(v / 100), onchange: (v) => fin('profileHaloOpacity')(v / 100) })) : null,
+      h('p', { class: 'hint' }, 'Para fallas en cortes y perfiles. La media flecha va junto a la traza en el bloque colgante (el que queda sobre la falla): inversa con media punta sólida arriba, normal con media punta hueca abajo, e invertida con las dos en la misma línea. Rumbo: ⊙ el bloque viene hacia ti, ⊗\uFE0E se aleja. Manteo y rumbo se combinan para fallas oblicuas. El halo rodea los símbolos con un borde claro para que se lean sobre fondos oscuros. Arriba y abajo son los de la hoja: no importa el sentido en que dibujaste la línea.'),
     );
   }
 

@@ -27,6 +27,11 @@
  * Medidas en mm de papel (como grosores y ornamentos): `profileSize` es un
  * factor de tamaño y `profileGap` la distancia de los círculos y medias
  * flechas a la traza.
+ *
+ * Halo (`profileHalo`): una banda de `profileHaloColor`, `profileHaloWidth` mm
+ * a cada lado del contorno de cada símbolo y opacidad `profileHaloOpacity`,
+ * para que se lean sobre fondos oscuros. Es el mismo halo que el de líneas y
+ * puntos (style.casing): va por debajo de los símbolos y de la traza.
  */
 
 export const PROFILE_DIP = {
@@ -49,9 +54,11 @@ export const PROFILE_STRIKE = {
 export const PROFILE_LIMITS = {
   size: { min: 0.4, max: 3, step: 0.05 },
   gap: { min: 0.2, max: 5, step: 0.1 },
+  haloWidth: { min: 0.05, max: 3, step: 0.05 },
 };
 
 const r2 = (v) => Math.round(v * 100) / 100;
+const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 const pt = (p) => `${r2(p[0])} ${r2(p[1])}`;
 
 /** ¿El estilo lleva algún símbolo de perfil? */
@@ -130,13 +137,14 @@ function shearArrow(a, b, out, mm, color, w, headB = 'solid', headA = null) {
     poly.push(tri[2], tri[1]);
     heads.push([tri, headA]);
   } else poly.push(P(0, hw));
-  let svg = `<path d="M${poly.map(pt).join('L')}Z" fill="${color}" stroke="none"/>`;
+  const d = `M${poly.map(pt).join('L')}Z`;
+  let svg = `<path d="${d}" fill="${color}" stroke="none"/>`;
   for (const [tri, kind] of heads) {
     if (kind !== 'hollow') continue;
     const inner = insetTriangle(tri, Math.max(w * 0.45, 0.06 * mm));
     if (inner) svg += `<path d="M${inner.map(pt).join('L')}Z" fill="#ffffff" stroke="none"/>`;
   }
-  return svg;
+  return { svg, halo: (paint, hw) => `<path d="${d}" ${paint} stroke-width="${r2(2 * hw)}"/>` };
 }
 
 /** Círculo de rumbo: ⊙ (`toward`) o ⊗\uFE0E. */
@@ -148,7 +156,23 @@ function strikeCircle(c, r, toward, color, sw) {
     const k = r * 0.68 * Math.SQRT1_2;
     s += `<path d="M${pt([x - k, y - k])}L${pt([x + k, y + k])}M${pt([x - k, y + k])}L${pt([x + k, y - k])}" fill="none" stroke="${color}" stroke-width="${r2(sw)}" stroke-linecap="butt"/>`;
   }
-  return s;
+  // el halo rodea el borde del círculo (la cruz y el punto quedan adentro)
+  return { svg: s, halo: (paint, hw) => `<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(r + sw / 2)}" ${paint} stroke-width="${r2(2 * hw)}"/>` };
+}
+
+/** ¿Lleva halo? (activado y con ancho) */
+export function hasProfileHalo(st) {
+  return !!st?.profileHalo && (st.profileHaloWidth ?? 0.4) > 0;
+}
+
+/** Halo de los símbolos: cada figura rellena y con trazo del color del halo, en un grupo con su opacidad. */
+function haloSvg(items, st, mmToPx) {
+  if (!hasProfileHalo(st) || !items.length) return '';
+  const c = esc(st.profileHaloColor || '#ffffff');
+  const hw = Math.min(PROFILE_LIMITS.haloWidth.max, st.profileHaloWidth ?? 0.4) * mmToPx;
+  const paint = `fill="${c}" stroke="${c}" stroke-linejoin="round"`;
+  const op = Math.max(0, Math.min(1, st.profileHaloOpacity ?? 1));
+  return `<g data-profile-halo="1"${op < 1 ? ` opacity="${op}"` : ''}>${items.map((it) => it.halo(paint, hw)).join('')}</g>`;
 }
 
 /** Tangente orientada hacia arriba de la hoja y normal hacia el bloque de arriba (colgante). */
@@ -170,7 +194,8 @@ function upFrame(p) {
 }
 
 /**
- * SVG de los símbolos de perfil de una línea.
+ * SVG de los símbolos de perfil de una línea: `{ halo, symbols }`. El halo va
+ * por debajo de la traza (como el de los ornamentos) y los símbolos encima.
  *
  * @param pts     polilínea en coordenadas de salida (y hacia abajo)
  * @param st      estilo (profileDip, profileStrike, profileSize,
@@ -178,11 +203,12 @@ function upFrame(p) {
  * @param mmToPx  mm de papel → unidades de salida
  * @param strokeColor color de la línea (lo usan los símbolos si no hay profileColor)
  */
-export function profileSvg(pts, st, mmToPx, strokeColor) {
-  if (!hasProfileSymbols(st) || !pts || pts.length < 2) return '';
+export function profileParts(pts, st, mmToPx, strokeColor) {
+  const none = { halo: '', symbols: '' };
+  if (!hasProfileSymbols(st) || !pts || pts.length < 2) return none;
   const cum = cumulative(pts);
   const total = cum[cum.length - 1];
-  if (!(total > 0)) return '';
+  if (!(total > 0)) return none;
   const size = Math.min(PROFILE_LIMITS.size.max, Math.max(PROFILE_LIMITS.size.min, st.profileSize || 1));
   const mm = mmToPx * size;
   const color = st.profileColor || (strokeColor && strokeColor !== 'none' ? strokeColor : '#000000');
@@ -227,7 +253,14 @@ export function profileSvg(pts, st, mmToPx, strokeColor) {
     const dex = strike === 'dextral';
     out.push(strikeCircle(left, r, !dex, color, sw * 0.8), strikeCircle(right, r, dex, color, sw * 0.8));
   }
-  return out.length ? `<g data-profile="1">${out.join('')}</g>` : '';
+  if (!out.length) return none;
+  return { halo: haloSvg(out, st, mmToPx), symbols: `<g data-profile="1">${out.map((o) => o.svg).join('')}</g>` };
+}
+
+/** Halo y símbolos juntos, en ese orden (miniaturas y usos sin traza aparte). */
+export function profileSvg(pts, st, mmToPx, strokeColor) {
+  const p = profileParts(pts, st, mmToPx, strokeColor);
+  return p.halo + p.symbols;
 }
 
 /** Ajustes por defecto al activar los símbolos de perfil (no pisa lo que ya hay). */
@@ -237,6 +270,15 @@ export function profileDefaults(st = {}) {
     profileGap: st.profileGap ?? 0.6,
     profilePos: st.profilePos ?? 0.5,
     profileHalfPos: st.profileHalfPos ?? 0.5,
+  };
+}
+
+/** Valores al activar el halo: los del halo de la línea si ya tiene, si no blanco 0,4 mm. */
+export function profileHaloDefaults(st = {}) {
+  return {
+    profileHaloColor: st.profileHaloColor || (st.casing && st.casingColor) || '#ffffff',
+    profileHaloWidth: st.profileHaloWidth ?? (st.casing && st.casingWidth > 0 ? st.casingWidth : 0.4),
+    profileHaloOpacity: st.profileHaloOpacity ?? (st.casing ? st.casingOpacity ?? 1 : 1),
   };
 }
 
