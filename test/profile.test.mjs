@@ -2,7 +2,7 @@
  * Símbolos cinemáticos de perfil.
  *   node test/profile.test.mjs
  */
-import { profileSvg, lineEnds, hasProfileSymbols, profilePreview } from '../src/profileSymbols.js';
+import { profileSvg, hasProfileSymbols, profilePreview, dipOf } from '../src/profileSymbols.js';
 import { defaultStyle, pathToSvg } from '../src/style.js';
 import { makePath, makeNode, scaleSizes } from '../src/vector.js';
 
@@ -12,35 +12,7 @@ const ok = (c, m) => (c ? pass++ : (fail++, console.error('✗', m)));
 const near = (a, b, t, m) => ok(Math.abs(a - b) <= t, `${m}: ${a} ≠ ${b}`);
 const nums = (s) => (s.match(/-?\d+(\.\d+)?/g) || []).map(Number);
 
-// extremos: el de arriba de la hoja (y menor) sea cual sea el sentido de la línea
-{
-  for (const pts of [[[0, 0], [10, 20]], [[10, 20], [0, 0]]]) {
-    const e = lineEnds(pts, 3);
-    ok(e.top.y === 0 && e.bottom.y === 20, 'extremo superior e inferior');
-    ok(e.top.dy < 0 && e.bottom.dy > 0, 'direcciones hacia afuera');
-  }
-}
-
 const st = (p) => ({ strokeWidth: 0.35, ...p });
-const tips = (svg) => [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)L/g)].map((m) => [Number(m[1]), Number(m[2])]);
-
-// inversa: una flecha sólida arriba; normal: una blanca abajo; invertida: las dos
-{
-  const pts = [[0, 0], [10, 20]];
-  const rev = profileSvg(pts, st({ profileDip: 'reverse' }), 1, '#00f');
-  ok((rev.match(/<path/g) || []).length === 1 && rev.includes('fill="#00f"'), 'inversa sólida');
-  ok(tips(rev)[0][1] < 0.5, 'inversa en el extremo superior');
-  const nor = profileSvg(pts, st({ profileDip: 'normal' }), 1, '#00f');
-  ok(nor.includes('fill="#ffffff"') && tips(nor)[0][1] > 19.5, 'normal blanca abajo');
-  const inv = profileSvg(pts, st({ profileDip: 'inverted' }), 1, '#00f');
-  ok(inv.includes('fill="#ffffff"') && inv.includes('fill="#00f" stroke="none"'), 'invertida: blanca y sólida');
-  // diseños de punta
-  ok(profileSvg(pts, st({ profileDip: 'reverse', profileHead: 'white' }), 1, '#00f').includes('#ffffff'), 'punta blanca elegida');
-  ok(profileSvg(pts, st({ profileDip: 'reverse', profileHead: 'open' }), 1, '#00f').includes('fill="none"'), 'punta abierta');
-  // la línea al revés da lo mismo
-  const rev2 = profileSvg([[10, 20], [0, 0]], st({ profileDip: 'reverse' }), 1, '#00f');
-  ok(tips(rev2)[0][1] < 0.5, 'inversa arriba aunque la línea vaya hacia abajo');
-}
 
 // rumbo: ⊗ a la izquierda y ⊙ a la derecha en la dextral
 {
@@ -60,21 +32,30 @@ const tips = (svg) => [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)L/g)].map
   ok(dots(profileSvg([[0, 20], [0, 0]], st({ profileStrike: 'dextral' }), 1, '#00f'))[0] > 0, 'dextral independiente del sentido');
 }
 
-// medias flechas: el colgante (arriba de una falla inclinada) sube en la inversa
+// medias flechas: un solo trazo, solo en el colgante (arriba de una falla inclinada)
 {
-  const pts = [[0, 0], [20, 20]]; // mantea hacia la derecha-abajo: el colgante está arriba a la derecha
-  const svg = profileSvg(pts, st({ profileDip: 'reverseHalf' }), 1, '#000');
-  const lines = [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)" fill="none"/g)].map((m) => m.slice(1).map(Number));
-  ok(lines.length === 2, 'dos medias flechas');
-  // el tramo del lado colgante (x−y > 0) va hacia arriba (y disminuye)
-  const hw = lines.find(([x0, y0]) => x0 - y0 > 0);
-  const fw = lines.find(([x0, y0]) => x0 - y0 < 0);
-  ok(hw && hw[3] < hw[1], 'colgante sube en la inversa');
-  ok(fw && fw[3] > fw[1], 'yacente baja en la inversa');
-  const nsvg = profileSvg(pts, st({ profileDip: 'normalHalf' }), 1, '#000');
-  const nl = [...nsvg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)" fill="none"/g)].map((m) => m.slice(1).map(Number));
-  const nhw = nl.find(([x0, y0]) => x0 - y0 > 0);
-  ok(nhw && nhw[3] > nhw[1], 'colgante baja en la normal');
+  const pts = [[0, 0], [20, 20]]; // mantea hacia abajo a la derecha: el colgante está arriba a la derecha (x > y)
+  const arrows = (svg) => [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)" fill="none"[^>]*stroke-linejoin="miter"/g)].map((m) => m.slice(1).map(Number));
+  const rev = arrows(profileSvg(pts, st({ profileDip: 'reverse' }), 1, '#000'));
+  ok(rev.length === 1, 'inversa: una sola media flecha continua');
+  ok(rev[0][0] > rev[0][1] && rev[0][4] > rev[0][5], 'en el colgante (cola y barba)');
+  ok(rev[0][3] < rev[0][1], 'inversa: el colgante sube');
+  const nor = arrows(profileSvg(pts, st({ profileDip: 'normal' }), 1, '#000'));
+  ok(nor.length === 1 && nor[0][3] > nor[0][1] && nor[0][0] > nor[0][1], 'normal: baja, en el colgante');
+  const inv = arrows(profileSvg(pts, st({ profileDip: 'inverted' }), 1, '#000'));
+  ok(inv.length === 2 && inv.every((a) => a[0] > a[1]), 'invertida: dos, ambas en el colgante');
+  const dist = (a) => (a[0] - a[1]) / Math.SQRT2;
+  ok(inv[0][3] > inv[0][1] && inv[1][3] < inv[1][1] && dist(inv[0]) < dist(inv[1]), 'invertida: normal junto a la traza, inversa por fuera');
+  // la barba sale hacia afuera de la traza
+  ok(dist([rev[0][4], rev[0][5]]) > dist([rev[0][2], rev[0][3]]), 'barba hacia afuera');
+  // sin puntas enteras ni rellenos
+  ok(!/fill="#/.test(profileSvg(pts, st({ profileDip: 'inverted' }), 1, '#000')), 'sin puntas rellenas');
+  // posición a lo largo de la línea
+  const at = (k) => { const a = arrows(profileSvg(pts, st({ profileDip: 'reverse', profileHalfPos: k }), 1, '#000'))[0]; return (a[0] + a[2]) / 2; };
+  ok(at(0.2) < at(0.8), 'se mueve con la posición');
+  // nombres de v104
+  ok(dipOf({ profileDip: 'reverseHalf' }) === 'reverse' && dipOf({ profileDip: 'normalHalf' }) === 'normal', 'alias v104');
+  ok(arrows(profileSvg(pts, st({ profileDip: 'normalHalf' }), 1, '#000')).length === 1, 'dibujos de v104 siguen saliendo');
 }
 
 // en el dibujo: pathToSvg los agrega, y escalar la forma escala los símbolos
