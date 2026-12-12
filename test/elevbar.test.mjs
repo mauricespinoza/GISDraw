@@ -5,7 +5,7 @@
  */
 
 import { PALETTES, compose, customFrom, hexRgb, paletteDef, paletteLUT, paletteStops, rgbHex } from '../src/raster/hillshade.js';
-import { composeLayout, defaultLayout, elevationLegend, elevBarSvg, elevbarOpacity, scaleBarSpec, scaleBarSvg } from '../src/layout/compose.js';
+import { composeLayout, defaultLayout, elevationLegend, elevBarSvg, scaleBarSpec, scaleBarSvg } from '../src/layout/compose.js';
 import { makeRasterLayer, newDocument } from '../src/doc.js';
 
 let pass = 0;
@@ -66,11 +66,7 @@ doc2.layers = [...doc2.layers, makeRasterLayer('hillshade', 'R', { palette: 'cus
 const e2 = elevationLegend(doc2);
 ok(e2 && e2.gradient.includes('#0000ff') && e2.gradient.includes('#ff0000'), 'la barra de elevación usa la paleta personalizada');
 
-// v101: opacidad del fondo de la barra y tramos fijos de la escala gráfica
-ok(elevbarOpacity({}) === 0.85, 'opacidad por defecto 0.85');
-ok(elevbarOpacity({ elevbarOpacity: 0.4 }) === 0.4 && elevbarOpacity({ elevbarOpacity: 3 }) === 1, 'opacidad elegida y acotada');
-ok(elevBarSvg({ elevbarOpacity: 0.3 }, e2, 0, 0, 'Arial', true).includes('fill-opacity="0.3"'), 'el fondo usa la opacidad elegida');
-ok(elevBarSvg({}, e2, 0, 0, 'Arial', true).includes('fill-opacity="0.85"'), 'sin ajuste sigue en 0.85');
+// tramos fijos de la escala gráfica
 ok(scaleBarSpec(3520000, 80).parts === 5, 'tramos automáticos sin cambios');
 const two = scaleBarSpec(3520000, 80, 2);
 ok(two.parts === 2 && two.totalM === scaleBarSpec(3520000, 80).totalM, 'dos tramos con el mismo largo total');

@@ -11,8 +11,8 @@ const KEY = 'gd.layoutStyles';
 /** Lo que forma parte del estilo. */
 export const STYLE_KEYS = [
   'page', 'orientation', 'margin',
-  'grid', 'gridInterval', 'geoInterval', 'gridStyle', 'gridColor', 'gridLabelSize', 'zebra',
-  'north', 'northBg', 'elevbar', 'elevbarTitle', 'elevbarOpacity', 'scalebar', 'scaleParts', 'scalebarHalo', 'scalenum', 'scalebarBg', 'scalenumBg', 'scaleBgColor', 'legend', 'legendWidth', 'legendTitle', 'showTitle', 'showInfo',
+  'grid', 'gridInterval', 'geoInterval', 'geoUnit', 'gridStyle', 'gridColor', 'gridLabelSize', 'utmLabelSize', 'gridWidth', 'crossSize', 'zebraWidth', 'geoFormat', 'gridLabelSides', 'zebra',
+  'north', 'northStyle', 'northBg', 'elementBg', 'elevbar', 'elevbarTitle', 'scalebar', 'scaleParts', 'scalebarHalo', 'scalenum', 'scalebarBg', 'scalenumBg', 'scaleBgColor', 'legend', 'legendWidth', 'legendTitle', 'showTitle', 'showInfo',
   'symbolScale', 'symbolFactor', 'fontFamily', 'dpi', 'previewDpi',
   'frame', 'offsets', 'texts', 'fitRound',
 ];

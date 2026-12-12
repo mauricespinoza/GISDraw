@@ -11,7 +11,8 @@
  */
 
 import { openRichEditor } from './richEditor.js';
-import { composeLayout, defaultLayout, fitFrame, layoutTextShape, frameExtent, elementTransform, elevbarOpacity, pageGeometry, pageToGround, PAGES, SYMBOL_SCALES, symbolFactor } from '../layout/compose.js';
+import { BG_ELEMENTS, composeLayout, defaultLayout, elementBg, fitFrame, fitGeoLimits, layoutTextShape, frameExtent, elementTransform, normalizeGeoLimits, NORTH_STYLES, pageGeometry, pageToGround, PAGES, SYMBOL_SCALES, symbolFactor, utmLabelPt, zebraWidth } from '../layout/compose.js';
+import { parseDMS } from '../proj.js';
 import { allTopShapes, findLayer, findTopShape, mapShapes, updateLayer } from '../doc.js';
 import { pickShape } from '../hit.js';
 import { makeText, newId, scaleShape, shapeBBox, translateShape, unionBBox } from '../vector.js';
@@ -78,11 +79,14 @@ export class LayoutEditor {
       'div',
       { class: 'lp-bar' },
       btn('⛶ Encuadrar capas vectoriales', () => this.fitVectors(), 'primary sm'),
+      (this.backBtn = btn('◀', () => this.navView(-1), 'sm')),
+      (this.fwdBtn = btn('▶', () => this.navView(1), 'sm')),
+      (this.lupaBtn = btn('🔍 Lupa', () => this.toggleLupa(), 'sm')),
       btn('＋', () => this.zoomBy(1.25), 'sm'),
       btn('－', () => this.zoomBy(0.8), 'sm'),
       btn('▭ Marco automático', () => this.resetFrame(), 'sm'),
       (this.textBtn = btn('T Cuadro de texto', () => this.startAddText(), 'sm')),
-      h('span', { class: 'lp-hint' }, 'Arrastra dentro del marco = mover el mapa · rueda = zoom · vértices del marco = tamaño · arrastra un elemento (o un objeto vectorial del mapa) para moverlo · cuadrito de su esquina inferior = escalarlo · candado = bloquearlo · imágenes pegadas: clic y arrastrar · Supr lo elimina'),
+      h('span', { class: 'lp-hint' }, '◀ ▶ = vista anterior / siguiente · 🔍 Lupa: arrastra un rectángulo para encuadrarlo (clic = acercar, Alt/Mayús + clic = alejar) · Arrastra dentro del marco = mover el mapa · rueda = zoom · vértices del marco = tamaño · arrastra un elemento (o un objeto vectorial del mapa) para moverlo · cuadrito de su esquina inferior = escalarlo · candado = bloquearlo · imágenes pegadas: clic y arrastrar · Supr lo elimina'),
     );
     this.el.append(this.stage, this.bar);
     document.getElementById('viewport').append(this.el);
@@ -93,7 +97,104 @@ export class LayoutEditor {
     this.geom = null;
     this.live = { s: 1, tx: 0, ty: 0 }; // transformación en vivo del contenido del mapa (mm de página)
     this.gesture = null;
+    this.viewBack = []; // historial de vistas del marco (centro, escala, marco) para ◀ ▶
+    this.viewFwd = [];
+    this.lupa = false;
+    this.backBtn.title = 'Vista anterior del encuadre';
+    this.fwdBtn.title = 'Vista siguiente del encuadre';
+    this.lupaBtn.title = 'Lupa: arrastra un rectángulo sobre el mapa para encuadrar esa zona';
+    this.updateNav();
     this.bind();
+  }
+
+  /* ------------------------------------------- historial de vistas y lupa */
+
+  viewOf(L) {
+    return { center: [...L.center], scale: L.scale, frame: L.frame ? { ...L.frame } : null };
+  }
+
+  /** Guarda la vista actual en el historial si `patch` cambia el encuadre. */
+  recordView(patch) {
+    if (this.navigating || !('center' in patch || 'scale' in patch || 'frame' in patch)) return;
+    const cur = this.viewOf(this.L);
+    const next = { ...cur, ...patch };
+    if (JSON.stringify(this.viewOf(next)) === JSON.stringify(cur)) return;
+    this.viewBack.push(cur);
+    if (this.viewBack.length > 60) this.viewBack.shift();
+    this.viewFwd = [];
+    this.updateNav();
+  }
+
+  /** ◀ (dir −1) o ▶ (dir +1) por el historial de vistas. */
+  navView(dir) {
+    const from = dir < 0 ? this.viewBack : this.viewFwd;
+    const to = dir < 0 ? this.viewFwd : this.viewBack;
+    const v = from.pop();
+    if (!v) return this.app.message(dir < 0 ? 'No hay vistas anteriores' : 'No hay vistas siguientes', 2000);
+    to.push(this.viewOf(this.L));
+    this.navigating = true;
+    try {
+      this.live = { s: 1, tx: 0, ty: 0 };
+      this.set({ center: v.center, scale: v.scale, frame: v.frame });
+    } finally {
+      this.navigating = false;
+    }
+    this.updateNav();
+  }
+
+  updateNav() {
+    if (this.backBtn) this.backBtn.disabled = !this.viewBack.length;
+    if (this.fwdBtn) this.fwdBtn.disabled = !this.viewFwd.length;
+  }
+
+  toggleLupa(on = !this.lupa) {
+    this.lupa = on;
+    this.lupaBtn?.classList.toggle('on', on);
+    this.stage.style.cursor = on ? 'zoom-in' : '';
+    if (on) {
+      this.adding = false;
+      this.textBtn?.classList.remove('on');
+      this.app.message('Lupa: arrastra un rectángulo sobre el mapa para encuadrarlo (Esc la desactiva)', 4000);
+    }
+  }
+
+  /** Encuadra el rectángulo de página `r` (mm) en el marco; un clic (r pequeño) acerca ×2 o aleja ×½. */
+  zoomToRect(r, out = false) {
+    const L = this.L;
+    const g = this.geom;
+    if (r.w < 1.5 && r.h < 1.5) {
+      const c = pageToGround(L, g, r.x, r.y);
+      const k = out ? 2 : 0.5;
+      this.live = { s: 1, tx: 0, ty: 0 };
+      this.set({ center: [Math.round(c[0]), Math.round(c[1])], scale: Math.max(100, Math.round(L.scale * k)) });
+      return;
+    }
+    const c = pageToGround(L, g, r.x + r.w / 2, r.y + r.h / 2);
+    let k = Math.max(r.w / g.fw, r.h / g.fh);
+    if (out) k = 1 / k;
+    this.live = { s: 1, tx: 0, ty: 0 };
+    this.set({ center: [Math.round(c[0]), Math.round(c[1])], scale: Math.max(100, Math.round(L.scale * k)) });
+  }
+
+  /* ------------------------------------------ límites geográficos a mano */
+
+  /** Límites del marco actual en grados: { west, east, south, north }. */
+  currentGeoLimits() {
+    const L = this.L;
+    const bb = lonLatBBox(frameExtent(L, pageGeometry(L)));
+    const r = (v) => +v.toFixed(5);
+    return { west: r(bb.west), east: r(bb.east), south: r(bb.south), north: r(bb.north) };
+  }
+
+  applyGeoLimits(adjustFrame = this.L.geoAdjustFrame !== false) {
+    const L = this.L;
+    const lim = normalizeGeoLimits(L.geoLimits);
+    if (!lim) return this.app.message('Límites no válidos: escribe Oeste < Este y Sur < Norte (p. ej. -70,5 o 70°30\'W)', 6000);
+    const g = pageGeometry(L);
+    const fit = fitGeoLimits(L, g, lim, { round: L.fitRound !== false, adjustFrame });
+    this.live = { s: 1, tx: 0, ty: 0 };
+    this.set({ ...fit, geoLimits: lim });
+    this.app.message(`Encuadre a los límites: 1:${fit.scale.toLocaleString('es-CL')}${fit.frame ? ` · marco ${fit.frame.w.toFixed(0)}×${fit.frame.h.toFixed(0)} mm` : ''}`, 4000);
   }
 
   /* --------------------------------------------------------- interacción */
@@ -162,6 +263,7 @@ export class LayoutEditor {
           }
         } else if (e.key === 'Escape') {
           stop();
+          if (this.lupa) this.toggleLupa(false);
           this.adding = false;
           this.textBtn?.classList.remove('on');
           this.select(null);
@@ -355,6 +457,15 @@ export class LayoutEditor {
       this.addText(p);
       return;
     }
+    if (this.lupa && this.inFrame(p)) {
+      try {
+        this.stage.setPointerCapture?.(e.pointerId);
+      } catch {
+        /* puntero sintético */
+      }
+      this.gesture = { mode: 'zoombox', start: p, out: e.altKey || e.shiftKey };
+      return;
+    }
     const handle = e.target.closest?.('[data-h]')?.dataset.h;
     try {
       this.stage.setPointerCapture?.(e.pointerId);
@@ -438,6 +549,13 @@ export class LayoutEditor {
     const p = this.mm(e);
     const dx = p[0] - gs.start[0];
     const dy = p[1] - gs.start[1];
+    if (gs.mode === 'zoombox') {
+      const g = this.geom;
+      const q = [Math.max(g.fx, Math.min(g.fx + g.fw, p[0])), Math.max(g.fy, Math.min(g.fy + g.fh, p[1]))];
+      gs.rect = { x: Math.min(gs.start[0], q[0]), y: Math.min(gs.start[1], q[1]), w: Math.abs(q[0] - gs.start[0]), h: Math.abs(q[1] - gs.start[1]) };
+      this.drawOverlay(null, gs.rect);
+      return;
+    }
     if (gs.mode === 'move') {
       const g = this.elementGroup(gs.el)?.querySelector(':scope > .eo');
       if (g) g.setAttribute('transform', `translate(${gs.base[0] + dx} ${gs.base[1] + dy})`);
@@ -475,6 +593,11 @@ export class LayoutEditor {
     this.gesture = null;
     if (!gs || cancelled) {
       if (gs) this.schedule(0);
+      return;
+    }
+    if (gs.mode === 'zoombox') {
+      this.drawOverlay();
+      this.zoomToRect(gs.rect && (gs.rect.w >= 1.5 || gs.rect.h >= 1.5) ? gs.rect : { x: gs.start[0], y: gs.start[1], w: 0, h: 0 }, gs.out);
       return;
     }
     if (gs.mode === 'move' && gs.delta) {
@@ -652,7 +775,7 @@ export class LayoutEditor {
   }
 
   /** Selección y vértices del marco, dibujados sobre la página (en mm). */
-  drawOverlay(frameDrag = null) {
+  drawOverlay(frameDrag = null, zoomRect = null) {
     const g = this.geom;
     const ov = this.overlay;
     ov.replaceChildren();
@@ -666,6 +789,10 @@ export class LayoutEditor {
       ov.append(n);
       return n;
     };
+    if (zoomRect) {
+      add('rect', { x: zoomRect.x, y: zoomRect.y, width: zoomRect.w, height: zoomRect.h, fill: 'rgba(14,165,233,.12)', stroke: '#0ea5e9', 'stroke-width': 1.4 * u, 'stroke-dasharray': `${4 * u} ${3 * u}`, 'pointer-events': 'none' });
+      return;
+    }
     if (this.sel === 'frame' || frameDrag) {
       const r = frameDrag || this.frameRect();
       add('rect', { x: r.x, y: r.y, width: r.w, height: r.h, fill: frameDrag ? 'rgba(14,165,233,.08)' : 'none', stroke: '#0ea5e9', 'stroke-width': 1.4 * u, 'stroke-dasharray': `${4 * u} ${3 * u}` });
@@ -733,6 +860,7 @@ export class LayoutEditor {
   }
 
   set(patch) {
+    this.recordView(patch);
     const doc = this.app.history.doc;
     this.app.history.commit({ ...doc, layout: { ...this.L, ...patch } });
     this.schedule();
@@ -931,6 +1059,7 @@ export class LayoutEditor {
   /* ----------------------------------------------- cuadros de texto del layout */
 
   startAddText() {
+    if (this.lupa) this.toggleLupa(false);
     this.adding = !this.adding;
     this.textBtn?.classList.toggle('on', this.adding);
     this.stage.style.cursor = this.adding ? 'text' : '';
@@ -1261,6 +1390,83 @@ export class LayoutEditor {
     );
   }
 
+  /** Intervalo del graticulado con su unidad (grados, minutos o segundos); se guarda en minutos. */
+  geoIntervalRows(L) {
+    const unit = L.geoUnit || 'min';
+    const f = { deg: 1 / 60, min: 1, sec: 60 }[unit];
+    const cur = L.geoInterval > 0 ? +(L.geoInterval * f).toFixed(6) : '';
+    return [
+      row(
+        'Intervalo geo',
+        num(cur, (x) => this.set({ geoInterval: x > 0 ? +(x / f).toFixed(8) : 0 }), { step: unit === 'deg' ? 0.25 : 1, min: 0 }),
+        select({ deg: 'grados', min: 'minutos', sec: 'segundos' }, unit, (u) => this.set({ geoUnit: u })),
+      ),
+    ];
+  }
+
+  /** Límites de latitud y longitud escritos a mano. */
+  limitsSection(L) {
+    const lim = L.geoLimits || this.currentGeoLimits();
+    const fmt = (v) => (Number.isFinite(v) ? String(+(+v).toFixed(5)).replace('.', ',') : '');
+    const field = (key) =>
+      text(fmt(lim[key]), (v) => {
+        const d = parseDMS(v);
+        if (!Number.isFinite(d)) return this.app.message(`No entiendo «${v}»: usa -70,5 o 70°30'W`, 5000);
+        // sin signo ni hemisferio en Chile se entiende Oeste / Sur
+        const signed = /[-+NSEWO]/i.test(v) ? d : -Math.abs(d);
+        this.app.history.silent({ ...this.app.history.doc, layout: { ...this.L, geoLimits: { ...lim, [key]: signed } } });
+        this.app.panels?.render();
+      });
+    return sec(
+      'Límites de latitud y longitud',
+      row('Norte (lat)', field('north')),
+      row('Sur (lat)', field('south')),
+      row('Oeste (lon)', field('west')),
+      row('Este (lon)', field('east')),
+      check('Ajustar el marco a los límites', L.geoAdjustFrame !== false, (x) => this.set({ geoAdjustFrame: x })),
+      h('div', { class: 'grid-btns two' }, btn('Aplicar límites', () => this.applyGeoLimits(), 'primary'), btn('Leer del marco actual', () => {
+        this.app.history.silent({ ...this.app.history.doc, layout: { ...this.L, geoLimits: this.currentGeoLimits() } });
+        this.app.panels?.render();
+      })),
+      h('p', { class: 'hint' }, 'Grados decimales (-70,5) o sexagesimales (70°30\'W, 23°S). Sin signo ni letra se entiende Oeste y Sur. Con «Ajustar el marco» el marco se achica en el lado que sobra y sus bordes quedan en los límites; si no, la zona se encuadra en el marco actual. La escala se redondea si está marcado «Redondear la escala al encuadrar».'),
+    );
+  }
+
+  /** Fondo de cada elemento: transparente por defecto, con relleno de color opcional. */
+  bgSection(L) {
+    const present = {
+      north: L.north,
+      scalebar: L.scalebar,
+      scalenum: L.scalenum ?? L.scalebar,
+      elevbar: L.elevbar,
+      legend: L.legend,
+      title: L.title && L.showTitle !== false,
+      info: L.showInfo !== false,
+    };
+    const upd = (el, patch) => {
+      const cur = elementBg(L, el);
+      this.set({ elementBg: { ...(L.elementBg || {}), [el]: { on: cur.on, color: cur.color, opacity: cur.opacity, border: cur.border, ...patch } } });
+    };
+    const rows = Object.entries(BG_ELEMENTS)
+      .filter(([el]) => present[el])
+      .map(([el, name]) => {
+        const b = elementBg(L, el);
+        return h(
+          'div',
+          { class: 'lp-bgrow' },
+          check(name, b.on, (x) => upd(el, { on: x })),
+          b.on ? color(b.color, null, (c) => upd(el, { color: c })) : null,
+          b.on ? num(Math.round(b.opacity * 100), (x) => upd(el, { opacity: Math.min(100, Math.max(0, x)) / 100 }), { step: 5, min: 0, max: 100, width: 58, slide: [0, 100] }) : null,
+          b.on ? check('borde', b.border, (x) => upd(el, { border: x })) : null,
+        );
+      });
+    return sec(
+      'Fondo de los elementos',
+      ...rows,
+      h('p', { class: 'hint' }, 'Todos los elementos entran con fondo transparente. Marca uno para darle relleno: color, opacidad (%) y borde opcional. El fondo se mueve y escala con el elemento.'),
+    );
+  }
+
   /* ---------------------------------------------------------------- panel */
 
   panel() {
@@ -1298,6 +1504,7 @@ export class LayoutEditor {
           btn(`Marco: ${L.frame ? `${L.frame.w.toFixed(0)}×${L.frame.h.toFixed(0)} mm` : 'automático'}`, () => this.select('frame')),
         ),
       ),
+      this.app.mode === 'gis' ? this.limitsSection(L) : null,
       this.symbolSection(L),
       sec(
         'Grilla y coordenadas',
@@ -1305,11 +1512,18 @@ export class LayoutEditor {
         row('Grilla', select({ none: 'Sin grilla', utm: 'UTM (m)', geo: 'Geográfica (° \' ")', both: 'UTM + geográfica' }, L.grid, set('grid'))),
         row('Estilo', select({ crosses: 'Cruces', lines: 'Líneas', ticks: 'Solo marcas en el borde' }, L.gridStyle, set('gridStyle'))),
         row('Intervalo UTM (m)', num(L.gridInterval || '', set('gridInterval'), { step: 500, min: 0 })),
-        row('Intervalo geo (min)', num(L.geoInterval || '', set('geoInterval'), { step: 1, min: 0 })),
+        ...this.geoIntervalRows(L),
         h('p', { class: 'hint' }, 'Intervalos vacíos o 0 = automáticos.'),
+        row('Formato geográfico', select({ dms: 'Grados, minutos, segundos (70°30\'W)', dec: 'Grados decimales (70,5°W)' }, L.geoFormat || 'dms', set('geoFormat'))),
+        row('Bordes con números', select({ all: 'Los cuatro', lb: 'Izquierda y abajo', tl: 'Arriba e izquierda', none: 'Ninguno' }, L.gridLabelSides || 'all', set('gridLabelSides'))),
+        row('Números geo (pt)', num(L.gridLabelSize, set('gridLabelSize'), { step: 0.5, min: 3, slide: [3, 24] })),
+        row('Números UTM (pt)', num(utmLabelPt(L), (x) => this.set({ utmLabelSize: x }), { step: 0.5, min: 3, slide: [3, 24] })),
         row('Color', color(L.gridColor, null, set('gridColor'))),
-        row('Rótulos (pt)', num(L.gridLabelSize, set('gridLabelSize'), { step: 0.5, min: 3, slide: [3, 24] })),
+        row('Grosor líneas (mm)', num(L.gridWidth ?? 0.18, (x) => x > 0 && this.set({ gridWidth: x }), { step: 0.02, min: 0.02, slide: [0.02, 1] })),
+        L.gridStyle === 'crosses' ? row('Tamaño cruces (mm)', num(L.crossSize ?? 2, (x) => x > 0 && this.set({ crossSize: x }), { step: 0.25, min: 0.25, slide: [0.5, 10] })) : null,
         check('Borde de cebra', L.zebra, set('zebra')),
+        L.zebra ? row('Ancho cebra (mm)', num(zebraWidth(L), (x) => x > 0 && this.set({ zebraWidth: x }), { step: 0.2, min: 0.4, slide: [0.4, 6] })) : null,
+        h('p', { class: 'hint' }, 'El espacio para los números fuera del marco crece solo cuando los agrandas.'),
         ]),
       ),
       sec(
@@ -1325,23 +1539,20 @@ export class LayoutEditor {
         check('Título', L.showTitle !== false, set('showTitle')),
         check('Datos (autor, fecha, sistema, notas, fuentes)', L.showInfo !== false, set('showInfo')),
         check('Norte (verdadero, con convergencia)', L.north, set('north')),
-        L.north && !g0.side ? check('Fondo blanco bajo el norte', !!L.northBg, set('northBg')) : null,
+        L.north ? row('Tipo de norte', select(NORTH_STYLES, L.northStyle || 'classic', set('northStyle'))) : null,
         check('Barra de elevación (paleta del relieve)', !!L.elevbar, set('elevbar')),
         L.elevbar ? row('Título barra', text(L.elevbarTitle ?? 'Elevación (m s.n.m.)', set('elevbarTitle'))) : null,
-        L.elevbar && !g0.side ? row('Opacidad del fondo (%)', num(Math.round(elevbarOpacity(L) * 100), (x) => this.set({ elevbarOpacity: Math.min(100, Math.max(0, +x || 0)) / 100 }), { step: 5, min: 0, slide: [0, 100] })) : null,
         check('Escala gráfica (barra)', L.scalebar, set('scalebar')),
-        L.scalebar ? check('Halo blanco en los rótulos de la escala', !!L.scalebarHalo, set('scalebarHalo')) : null,
         L.scalebar ? row('Tramos de la barra', select({ 0: 'Automático', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5' }, String(L.scaleParts || 0), (x) => this.set({ scaleParts: +x || 0 }))) : null,
-        L.scalebar ? check('Fondo sólido bajo la escala gráfica', L.scalebarBg ?? !g0.side, set('scalebarBg')) : null,
+        L.scalebar ? check('Halo blanco en los rótulos de la escala', !!L.scalebarHalo, set('scalebarHalo')) : null,
         check('Escala numérica (1:…)', L.scalenum ?? L.scalebar, set('scalenum')),
-        L.scalenum ?? L.scalebar ? check('Fondo sólido bajo la escala numérica', L.scalenumBg ?? !g0.side, set('scalenumBg')) : null,
-        row('Color del fondo', color(L.scaleBgColor || '#ffffff', null, set('scaleBgColor'))),
         h('p', { class: 'hint' }, 'La escala gráfica y la numérica son dos elementos independientes: se mueven y escalan por separado.'),
         check('Leyenda (columna lateral)', L.legend, set('legend')),
         L.legend ? row('Ancho columna (mm)', num(L.legendWidth, set('legendWidth'), { step: 2, min: 40, slide: [40, 200] })) : null,
         L.legend ? row('Título leyenda', text(L.legendTitle, set('legendTitle'))) : null,
         h('p', { class: 'hint' }, 'La leyenda junta un símbolo por estilo distinto de cada capa visible, rotulado con el campo de etiqueta de la capa.'),
       ),
+      this.bgSection(L, g0),
       sec(
         'Exportar',
         row('Resolución', select({ 150: '150 dpi', 200: '200 dpi', 300: '300 dpi', 400: '400 dpi', 600: '600 dpi', 800: '800 dpi (muy pesado)' }, L.dpi, (x) => this.set({ dpi: Number(x) }))),
