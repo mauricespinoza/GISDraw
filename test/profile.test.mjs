@@ -2,7 +2,7 @@
  * Símbolos cinemáticos de perfil.
  *   node test/profile.test.mjs
  */
-import { profileSvg, hasProfileSymbols, profilePreview, dipOf } from '../src/profileSymbols.js';
+import { profileSvg, profileParts, hasProfileSymbols, profileHaloDefaults, profilePreview, dipOf } from '../src/profileSymbols.js';
 import { defaultStyle, pathToSvg } from '../src/style.js';
 import { makePath, makeNode, scaleSizes } from '../src/vector.js';
 
@@ -72,6 +72,31 @@ const st = (p) => ({ strokeWidth: 0.35, ...p });
   ok(big.style.profileSize === 2 && big.style.profileGap === 2, 'escalar agranda los símbolos');
   ok(profilePreview({ profileDip: 'reverse' }).startsWith('<svg'), 'miniatura');
   ok(nums(svg).every(Number.isFinite), 'números finitos');
+}
+
+// halo de los símbolos: color, ancho, opacidad; debajo de la traza en el dibujo
+{
+  const pts = [[0, 0], [0, 20]];
+  ok(profileParts(pts, st({ profileDip: 'reverse' }), 1, '#000').halo === '', 'sin halo por defecto');
+  const h = profileParts(pts, st({ profileDip: 'inverted', profileStrike: 'dextral', profileHalo: true, profileHaloColor: '#ffee00', profileHaloWidth: 0.5, profileHaloOpacity: 0.6 }), 2, '#000');
+  ok(h.halo.includes('data-profile-halo="1"') && h.halo.includes('opacity="0.6"'), 'halo con su opacidad');
+  ok((h.halo.match(/fill="#ffee00" stroke="#ffee00"/g) || []).length === 3, 'halo de la media flecha y los dos círculos');
+  ok((h.halo.match(/stroke-width="2"/g) || []).length === 3, 'ancho a cada lado (0,5 mm × 2 × 2 px/mm)');
+  ok(!h.symbols.includes('#ffee00'), 'los símbolos no cambian');
+  ok(profileParts(pts, st({ profileDip: 'reverse', profileHalo: true, profileHaloWidth: 0 }), 1, '#000').halo === '', 'ancho 0 = sin halo');
+  ok(profileParts(pts, st({ profileStrike: 'dextral', profileHalo: true, profileHaloColor: '"><x' }), 1, '#000').halo.includes('&quot;&gt;&lt;x'), 'color escapado');
+  const d = profileHaloDefaults({ casing: true, casingColor: '#eeeeee', casingWidth: 0.7, casingOpacity: 0.8 });
+  ok(d.profileHaloColor === '#eeeeee' && d.profileHaloWidth === 0.7 && d.profileHaloOpacity === 0.8, 'toma los valores del halo de la línea');
+  const d0 = profileHaloDefaults({});
+  ok(d0.profileHaloColor === '#ffffff' && d0.profileHaloWidth === 0.4 && d0.profileHaloOpacity === 1, 'por defecto blanco 0,4 mm');
+  const style = { ...defaultStyle(), fill: 'none', stroke: '#0000ff', profileDip: 'reverse', profileHalo: true };
+  const svg = pathToSvg(makePath([makeNode(0, 0), makeNode(10, -20)], { style }), { P: (x, y) => [x, -y], mmToPx: 1, ptToPx: 0.352778, viewW: 1000, viewH: 1000, defs: [], uid: 't', flatTol: 0.05 });
+  const iH = svg.indexOf('data-profile-halo');
+  const iLine = svg.indexOf('stroke="#0000ff"');
+  const iSym = svg.indexOf('data-profile="1"');
+  ok(iH >= 0 && iH < iLine && iLine < iSym, 'halo bajo la traza, símbolos encima');
+  const big = scaleSizes(makePath([makeNode(0, 0), makeNode(1, 1)], { style: { ...style, profileHaloWidth: 0.4 } }), 2);
+  ok(big.style.profileHaloWidth === 0.8, 'escalar agranda el halo');
 }
 
 console.log(`profile: ${pass} ok, ${fail} fallas`);

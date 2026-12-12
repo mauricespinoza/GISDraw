@@ -22,7 +22,7 @@
  */
 
 import { ornamentsSvg } from './ornaments.js';
-import { hasProfileSymbols, profileSvg } from './profileSymbols.js';
+import { hasProfileSymbols, profileParts } from './profileSymbols.js';
 import { patternDef } from './patterns.js';
 import { flattenNodes, imageCorners, imageCrop } from './vector.js';
 import { compoundHaloSvg } from './compound.js';
@@ -97,6 +97,10 @@ export function defaultStyle() {
     markerSize: 1,
     profileDip: 'none', // símbolos de perfil (profileSymbols.js)
     profileStrike: 'none',
+    profileHalo: false, // halo de los símbolos de perfil
+    profileHaloColor: '#ffffff',
+    profileHaloWidth: 0.4, // mm, a cada lado
+    profileHaloOpacity: 1,
     opacity: 1,
     blend: 'normal',
     pointShape: 'circle',
@@ -451,6 +455,9 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
       orn = ornamentsSvg(base, s, ctx.mmToPx, s.stroke);
     }
     group.push(orn.halo);
+    // símbolos cinemáticos de perfil (medias flechas, ⊙ ⊗): su halo también va por debajo de la traza
+    const profP = prof && base ? profileParts(base, s, ctx.mmToPx, hasStroke ? s.stroke : s.profileColor) : null;
+    if (profP) group.push(profP.halo);
     // halo de línea (casing): cubre a ambos lados y deja el centro con el color del trazo
     // (sin trazo, el halo sigue la traza igual, liso y con su propia opacidad)
     if (s.casing && (hasStroke || (s.casingWidth || 0) > 0)) {
@@ -478,8 +485,7 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
       group.push(`<path d="${d}" fill="none" ${strokeAttrs(s, wPx)}${markers}/>`);
     }
     group.push(orn.symbols);
-    // símbolos cinemáticos de perfil (flechas en los extremos, medias flechas, ⊙ ⊗)
-    if (prof && base) group.push(profileSvg(base, s, ctx.mmToPx, hasStroke ? s.stroke : s.profileColor));
+    if (profP) group.push(profP.symbols);
   }
   return `<g data-id="${shape.id}"${opacity}${blend}${extraAttrs}>${group.join('')}</g>`;
 }
