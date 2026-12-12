@@ -936,7 +936,7 @@ export class Panels {
       any ? row('Tamaño', ...slider({ min: Math.round(lim.size.min * 100), max: Math.round(lim.size.max * 100), value: Math.round((s.profileSize || 1) * 100), fmt: (v) => `${v}%`, oninput: (v) => live('profileSize')(v / 100), onchange: (v) => fin('profileSize')(v / 100) })) : null,
       any ? row('Dist. a la traza (mm)', num(s.profileGap ?? 0.6, fin('profileGap'), { step: lim.gap.step, min: lim.gap.min, max: lim.gap.max, slide: [lim.gap.min, lim.gap.max], oninput: live('profileGap') })) : null,
       any ? row('Color', check('Distinto al trazo', !!s.profileColor, (v) => edit({ profileColor: v ? col : '' })), s.profileColor ? color(s.profileColor, live('profileColor'), fin('profileColor')) : null) : null,
-      h('p', { class: 'hint' }, 'Para fallas en cortes y perfiles. La media flecha va junto a la traza en el bloque colgante (el que queda sobre la falla): sube en la inversa y baja en la normal; la invertida lleva las dos, la normal junto a la traza y la inversa por fuera. Rumbo: ⊙ el bloque viene hacia ti, ⊗\uFE0E se aleja. Manteo y rumbo se combinan para fallas oblicuas. Arriba y abajo son los de la hoja: no importa el sentido en que dibujaste la línea.'),
+      h('p', { class: 'hint' }, 'Para fallas en cortes y perfiles. La media flecha va junto a la traza en el bloque colgante (el que queda sobre la falla): inversa con media punta sólida arriba, normal con media punta hueca abajo, e invertida con las dos en la misma línea. Rumbo: ⊙ el bloque viene hacia ti, ⊗\uFE0E se aleja. Manteo y rumbo se combinan para fallas oblicuas. Arriba y abajo son los de la hoja: no importa el sentido en que dibujaste la línea.'),
     );
   }
 

@@ -6,14 +6,12 @@
  *
  *  - Componente de manteo (`profileDip`): una media flecha paralela a la
  *    traza, SOLO en el bloque colgante (el que queda sobre la falla), que se
- *    mueve a lo largo de la línea con `profileHalfPos`:
- *      reverse   inversa: el colgante sube;
- *      normal    normal: el colgante baja;
- *      inverted  invertida (normal reactivada como inversa): dos medias
- *                flechas en el colgante, la normal (abajo) junto a la traza y
- *                la inversa (arriba) por fuera.
- *    Cada media flecha es UN trazo continuo (cola → punta → barba) con el
- *    quiebre en punta, como se dibujan en los perfiles estructurales.
+ *    mueve a lo largo de la línea con `profileHalfPos`. Sus terminaciones son
+ *    medias puntas con muesca (barba hacia afuera de la traza):
+ *      reverse   inversa: media punta sólida en el extremo de arriba;
+ *      normal    normal: media punta hueca blanca en el extremo de abajo;
+ *      inverted  invertida (normal reactivada como inversa): la MISMA línea
+ *                con las dos, sólida arriba y hueca abajo.
  *  - Componente de rumbo (`profileStrike`): un círculo a cada lado de la traza,
  *    con punto (⊙, el bloque viene hacia quien mira) o cruz (⊗, se aleja).
  *      dextral   ⊗ a la izquierda y ⊙ a la derecha;
@@ -88,18 +86,37 @@ function at(pts, cum, d) {
 }
 
 /**
- * Media flecha: UN solo trazo cola → punta → barba, con unión en punta (miter)
- * en el quiebre y terminaciones planas; la barba sale hacia `out` (afuera de
- * la traza).
+ * Punta de media flecha en `tip`, apuntando según (ux, uy) y con la barba hacia
+ * `out`: un triángulo con muesca (punta → barba → muesca sobre el eje), como
+ * en los perfiles estructurales. Sólida (inversa) o hueca blanca (normal).
  */
-function halfArrow(tail, tip, out, mm, color, sw) {
-  const dx = tip[0] - tail[0];
-  const dy = tip[1] - tail[1];
+function halfHead(tip, ux, uy, out, mm, color, sw, hollow) {
+  const barb = [tip[0] - ux * 2.4 * mm + out[0] * 1.25 * mm, tip[1] - uy * 2.4 * mm + out[1] * 1.25 * mm];
+  const notch = [tip[0] - ux * 1.6 * mm, tip[1] - uy * 1.6 * mm];
+  const d = `M${pt(tip)}L${pt(barb)}L${pt(notch)}Z`;
+  return hollow
+    ? `<path d="${d}" fill="#ffffff" stroke="${color}" stroke-width="${r2(sw * 0.55)}" stroke-linejoin="miter" stroke-miterlimit="10"/>`
+    : `<path d="${d}" fill="${color}" stroke="${color}" stroke-width="${r2(sw * 0.4)}" stroke-linejoin="miter" stroke-miterlimit="10"/>`;
+}
+
+/**
+ * Media flecha a lo largo de la traza: un eje de `a` a `b` con media punta en
+ * el extremo `b` (y en `a` si `both`). `headB`/`headA`: 'solid' | 'hollow'.
+ */
+function shearArrow(a, b, out, mm, color, sw, headB, headA = null) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
   const L = Math.hypot(dx, dy) || 1;
   const ux = dx / L;
   const uy = dy / L;
-  const barb = [tip[0] - ux * 1.25 * mm + out[0] * 0.75 * mm, tip[1] - uy * 1.25 * mm + out[1] * 0.75 * mm];
-  return `<path d="M${pt(tail)}L${pt(tip)}L${pt(barb)}" fill="none" stroke="${color}" stroke-width="${r2(sw)}" stroke-linejoin="miter" stroke-miterlimit="10" stroke-linecap="butt"/>`;
+  // el eje termina en la muesca de cada punta hueca (adentro queda blanco)
+  const cut = 1.6 * mm;
+  const s0 = headA === 'hollow' ? [a[0] + ux * cut, a[1] + uy * cut] : a;
+  const s1 = headB === 'hollow' ? [b[0] - ux * cut, b[1] - uy * cut] : b;
+  let svg = `<path d="M${pt(s0)}L${pt(s1)}" fill="none" stroke="${color}" stroke-width="${r2(sw)}" stroke-linecap="butt"/>`;
+  svg += halfHead(b, ux, uy, out, mm, color, sw, headB === 'hollow');
+  if (headA) svg += halfHead(a, -ux, -uy, out, mm, color, sw, headA === 'hollow');
+  return svg;
 }
 
 /** Círculo de rumbo: ⊙ (`toward`) o ⊗\uFE0E. */
@@ -158,16 +175,19 @@ export function profileSvg(pts, st, mmToPx, strokeColor) {
   if (dip === 'reverse' || dip === 'normal' || dip === 'inverted') {
     const p = at(pts, cum, total * Math.min(1, Math.max(0, st.profileHalfPos ?? 0.5)));
     const f = upFrame(p);
-    const half = 2 * mm;
-    const arrows = dip === 'inverted' ? [-1, 1] : [dip === 'reverse' ? 1 : -1]; // −1 baja, +1 sube
-    arrows.forEach((dir, i) => {
-      const g = gap + sw / 2 + i * 1.2 * mm; // la segunda (inversa) por fuera de la primera
-      const cx = p.x + f.nx * g;
-      const cy = p.y + f.ny * g;
-      const tail = [cx - dir * f.ux * half, cy - dir * f.uy * half];
-      const tip = [cx + dir * f.ux * half, cy + dir * f.uy * half];
-      out.push(halfArrow(tail, tip, [f.nx, f.ny], mm, color, sw * 0.85));
-    });
+    const half = 3.2 * mm;
+    const g = gap + sw / 2;
+    const cx = p.x + f.nx * g;
+    const cy = p.y + f.ny * g;
+    const top = [cx + f.ux * half, cy + f.uy * half];
+    const bot = [cx - f.ux * half, cy - f.uy * half];
+    const side = [f.nx, f.ny];
+    // inversa: media punta sólida arriba; normal: hueca blanca abajo;
+    // invertida: la misma línea con las dos (sólida arriba, hueca abajo)
+    const aw = sw * 0.8; // el eje, algo más fino que la falla
+    if (dip === 'reverse') out.push(shearArrow(bot, top, side, mm, color, aw));
+    else if (dip === 'normal') out.push(shearArrow(top, bot, side, mm, color, aw, 'hollow'));
+    else out.push(shearArrow(bot, top, side, mm, color, aw, 'solid', 'hollow'));
   }
 
   const strike = st.profileStrike || 'none';
