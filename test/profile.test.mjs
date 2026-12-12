@@ -32,36 +32,32 @@ const st = (p) => ({ strokeWidth: 0.35, ...p });
   ok(dots(profileSvg([[0, 20], [0, 0]], st({ profileStrike: 'dextral' }), 1, '#00f'))[0] > 0, 'dextral independiente del sentido');
 }
 
-// medias flechas: una línea en el colgante (arriba de una falla inclinada) con medias puntas
+// medias flechas: UN polígono relleno en el colgante (arriba de una falla inclinada)
 {
   const pts = [[0, 0], [20, 20]]; // mantea hacia abajo a la derecha: el colgante está arriba a la derecha (x > y)
-  const shafts = (svg) => [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)" fill="none"/g)].map((m) => m.slice(1).map(Number));
-  const heads = (svg) => [...svg.matchAll(/<path d="M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)Z" fill="([^"]+)"/g)].map((m) => ({ tip: [Number(m[1]), Number(m[2])], barb: [Number(m[3]), Number(m[4])], fill: m[7] }));
+  const polys = (svg) => [...svg.matchAll(/<path d="M([^"]+)Z" fill="([^"]+)" stroke="none"\/>/g)].map((m) => ({ pts: m[1].split('L').map((q) => q.trim().split(' ').map(Number)), fill: m[2] }));
   const dist = ([x, y]) => (x - y) / Math.SQRT2; // distancia a la traza, positiva hacia el colgante
-  const rev = profileSvg(pts, st({ profileDip: 'reverse' }), 1, '#000');
-  ok(shafts(rev).length === 1 && heads(rev).length === 1, 'inversa: una línea con una media punta');
-  const rh = heads(rev)[0];
-  ok(rh.fill === '#000', 'inversa: punta sólida');
-  ok(dist(rh.tip) > 0 && dist(rh.barb) > dist(rh.tip), 'en el colgante, barba hacia afuera');
-  const sh = shafts(rev)[0];
-  ok(rh.tip[1] <= Math.min(sh[1], sh[3]) + 1e-6, 'inversa: la punta en el extremo de arriba');
-  const nor = profileSvg(pts, st({ profileDip: 'normal' }), 1, '#000');
-  const nh = heads(nor);
-  ok(nh.length === 1 && nh[0].fill === '#ffffff', 'normal: punta hueca blanca');
-  ok(nh[0].tip[1] > Math.max(...shafts(nor)[0].filter((_, i) => i % 2)), 'normal: la punta en el extremo de abajo');
-  const inv = profileSvg(pts, st({ profileDip: 'inverted' }), 1, '#000');
-  const ih = heads(inv);
-  ok(shafts(inv).length === 1 && ih.length === 2, 'invertida: la misma línea con dos puntas');
-  const solid = ih.find((x) => x.fill === '#000');
-  const hollow = ih.find((x) => x.fill === '#ffffff');
-  ok(solid && hollow && solid.tip[1] < hollow.tip[1], 'invertida: sólida arriba, hueca abajo');
-  ok(ih.every((x) => dist(x.tip) > 0), 'invertida: en el colgante');
+  const rev = polys(profileSvg(pts, st({ profileDip: 'reverse' }), 1, '#000'));
+  ok(rev.length === 1 && rev[0].fill === '#000' && rev[0].pts.length === 5, 'inversa: un solo polígono relleno (eje + media punta)');
+  ok(!/stroke-width/.test(profileSvg(pts, st({ profileDip: 'inverted' }), 1, '#000')), 'sin trazos: todo relleno');
+  ok(rev[0].pts.every((q) => dist(q) > 0), 'todo en el colgante');
+  const top = rev[0].pts.reduce((m, q) => (q[1] < m[1] ? q : m));
+  const far = rev[0].pts.reduce((m, q) => (dist(q) > dist(m) ? q : m));
+  ok(far[1] - top[1] < 3 && far[1] > top[1], 'inversa: punta arriba con la barba hacia afuera');
+  const nor = polys(profileSvg(pts, st({ profileDip: 'normal' }), 1, '#000'));
+  ok(nor.length === 2 && nor[1].fill === '#ffffff', 'normal: punta hueca (interior blanco)');
+  const white = nor[1].pts.map((q) => q[1]);
+  const ys = nor[0].pts.map((q) => q[1]);
+  ok(Math.max(...white) > (Math.min(...ys) + Math.max(...ys)) / 2 + 1, 'normal: la punta hueca abajo');
+  const inv = polys(profileSvg(pts, st({ profileDip: 'inverted' }), 1, '#000'));
+  ok(inv.length === 2 && inv[0].pts.length === 6, 'invertida: la misma línea con las dos puntas');
+  ok(Math.max(...inv[1].pts.map((q) => q[1])) > 1 + (Math.min(...inv[0].pts.map((q) => q[1])) + Math.max(...inv[0].pts.map((q) => q[1]))) / 2, 'invertida: hueca abajo, sólida arriba');
   // posición a lo largo de la línea
-  const at = (k) => heads(profileSvg(pts, st({ profileDip: 'reverse', profileHalfPos: k }), 1, '#000'))[0].tip[0];
+  const at = (k) => polys(profileSvg(pts, st({ profileDip: 'reverse', profileHalfPos: k }), 1, '#000'))[0].pts[0][0];
   ok(at(0.2) < at(0.8), 'se mueve con la posición');
   // nombres de v104
   ok(dipOf({ profileDip: 'reverseHalf' }) === 'reverse' && dipOf({ profileDip: 'normalHalf' }) === 'normal', 'alias v104');
-  ok(heads(profileSvg(pts, st({ profileDip: 'normalHalf' }), 1, '#000')).length === 1, 'dibujos de v104 siguen saliendo');
+  ok(polys(profileSvg(pts, st({ profileDip: 'normalHalf' }), 1, '#000')).length === 2, 'dibujos de v104 siguen saliendo');
 }
 
 // en el dibujo: pathToSvg los agrega, y escalar la forma escala los símbolos

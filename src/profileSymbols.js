@@ -85,37 +85,57 @@ function at(pts, cum, d) {
   return { x: a[0] + t * (b[0] - a[0]), y: a[1] + t * (b[1] - a[1]), ux: (tb[0] - ta[0]) / L, uy: (tb[1] - ta[1]) / L };
 }
 
-/**
- * Punta de media flecha en `tip`, apuntando según (ux, uy) y con la barba hacia
- * `out`: un triángulo con muesca (punta → barba → muesca sobre el eje), como
- * en los perfiles estructurales. Sólida (inversa) o hueca blanca (normal).
- */
-function halfHead(tip, ux, uy, out, mm, color, sw, hollow) {
-  const barb = [tip[0] - ux * 2.4 * mm + out[0] * 1.25 * mm, tip[1] - uy * 2.4 * mm + out[1] * 1.25 * mm];
-  const notch = [tip[0] - ux * 1.6 * mm, tip[1] - uy * 1.6 * mm];
-  const d = `M${pt(tip)}L${pt(barb)}L${pt(notch)}Z`;
-  return hollow
-    ? `<path d="${d}" fill="#ffffff" stroke="${color}" stroke-width="${r2(sw * 0.55)}" stroke-linejoin="miter" stroke-miterlimit="10"/>`
-    : `<path d="${d}" fill="${color}" stroke="${color}" stroke-width="${r2(sw * 0.4)}" stroke-linejoin="miter" stroke-miterlimit="10"/>`;
+/** Triángulo achicado hacia su incentro en `h` (el blanco de una punta hueca). */
+function insetTriangle([A, B, C], h) {
+  const a = Math.hypot(B[0] - C[0], B[1] - C[1]);
+  const b = Math.hypot(A[0] - C[0], A[1] - C[1]);
+  const c = Math.hypot(A[0] - B[0], A[1] - B[1]);
+  const per = a + b + c || 1;
+  const I = [(a * A[0] + b * B[0] + c * C[0]) / per, (a * A[1] + b * B[1] + c * C[1]) / per];
+  const area = Math.abs((B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1])) / 2;
+  const r = (2 * area) / per;
+  if (r <= h * 1.1) return null;
+  const k = (r - h) / r;
+  return [A, B, C].map((P) => [I[0] + (P[0] - I[0]) * k, I[1] + (P[1] - I[1]) * k]);
 }
 
 /**
- * Media flecha a lo largo de la traza: un eje de `a` a `b` con media punta en
- * el extremo `b` (y en `a` si `both`). `headB`/`headA`: 'solid' | 'hollow'.
+ * Media flecha a lo largo de la traza como UN polígono relleno: el eje (de
+ * ancho `w`) y sus medias puntas con muesca forman un solo contorno cerrado,
+ * con la punta y la barba en ángulo vivo (sin uniones de trazos). La barba
+ * sale hacia `out`. Punta en `b` (headB) y opcionalmente en `a` (headA):
+ * 'solid' o 'hollow' (hueca: el interior de la punta va en blanco).
  */
-function shearArrow(a, b, out, mm, color, sw, headB, headA = null) {
+function shearArrow(a, b, out, mm, color, w, headB = 'solid', headA = null) {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const L = Math.hypot(dx, dy) || 1;
   const ux = dx / L;
   const uy = dy / L;
-  // el eje termina en la muesca de cada punta hueca (adentro queda blanco)
-  const cut = 1.6 * mm;
-  const s0 = headA === 'hollow' ? [a[0] + ux * cut, a[1] + uy * cut] : a;
-  const s1 = headB === 'hollow' ? [b[0] - ux * cut, b[1] - uy * cut] : b;
-  let svg = `<path d="M${pt(s0)}L${pt(s1)}" fill="none" stroke="${color}" stroke-width="${r2(sw)}" stroke-linecap="butt"/>`;
-  svg += halfHead(b, ux, uy, out, mm, color, sw, headB === 'hollow');
-  if (headA) svg += halfHead(a, -ux, -uy, out, mm, color, sw, headA === 'hollow');
+  // (s a lo largo desde a, t hacia afuera) → hoja
+  const P = (s, t) => [a[0] + ux * s + out[0] * t, a[1] + uy * s + out[1] * t];
+  const hw = w / 2;
+  const HL = 2.8 * mm; // largo de la punta
+  const HB = 1.5 * mm; // barba más allá del eje
+  const HN = 1.9 * mm; // muesca
+  const poly = [P(0, -hw), P(L, -hw)];
+  const heads = [];
+  if (headB) {
+    const tri = [P(L, -hw), P(L - HL, hw + HB), P(L - HN, hw)];
+    poly.push(tri[1], tri[2]);
+    heads.push([tri, headB]);
+  } else poly.push(P(L, hw));
+  if (headA) {
+    const tri = [P(0, -hw), P(HL, hw + HB), P(HN, hw)];
+    poly.push(tri[2], tri[1]);
+    heads.push([tri, headA]);
+  } else poly.push(P(0, hw));
+  let svg = `<path d="M${poly.map(pt).join('L')}Z" fill="${color}" stroke="none"/>`;
+  for (const [tri, kind] of heads) {
+    if (kind !== 'hollow') continue;
+    const inner = insetTriangle(tri, Math.max(w * 0.45, 0.06 * mm));
+    if (inner) svg += `<path d="M${inner.map(pt).join('L')}Z" fill="#ffffff" stroke="none"/>`;
+  }
   return svg;
 }
 
@@ -175,7 +195,7 @@ export function profileSvg(pts, st, mmToPx, strokeColor) {
   if (dip === 'reverse' || dip === 'normal' || dip === 'inverted') {
     const p = at(pts, cum, total * Math.min(1, Math.max(0, st.profileHalfPos ?? 0.5)));
     const f = upFrame(p);
-    const half = 3.2 * mm;
+    const half = 3.6 * mm;
     const g = gap + sw / 2;
     const cx = p.x + f.nx * g;
     const cy = p.y + f.ny * g;
