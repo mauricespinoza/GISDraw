@@ -22,6 +22,7 @@
  */
 
 import { ornamentsSvg } from './ornaments.js';
+import { hasProfileSymbols, profileSvg } from './profileSymbols.js';
 import { patternDef } from './patterns.js';
 import { flattenNodes, imageCorners, imageCrop } from './vector.js';
 import { compoundHaloSvg } from './compound.js';
@@ -94,6 +95,8 @@ export function defaultStyle() {
     markerStart: 'none',
     markerEnd: 'none',
     markerSize: 1,
+    profileDip: 'none', // símbolos de perfil (profileSymbols.js)
+    profileStrike: 'none',
     opacity: 1,
     blend: 'normal',
     pointShape: 'circle',
@@ -438,7 +441,8 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
     }
   } else {
     if (s.fill && s.fill !== 'none' && s.fillOpen) group.push(`<path d="${d}" ${fillPaint(shape, ctx)} stroke="none"/>`);
-    const base = s.ornament && s.ornament !== 'none' || s.wavy ? screenLine(shape, ctx.P, tol) : null;
+    const prof = hasProfileSymbols(s);
+    const base = (s.ornament && s.ornament !== 'none') || s.wavy || prof ? screenLine(shape, ctx.P, tol) : null;
     // discordancia: la misma línea, ondulada; halo, trazo y puntas la siguen
     if (s.wavy && base) d = ptsD(wavyPoints(base, (s.waveAmp ?? 0.7) * ctx.mmToPx, (s.waveLen ?? 3.6) * ctx.mmToPx));
     // ornamentos (dientes, tics, flechas): el halo va POR DEBAJO de la traza
@@ -474,6 +478,8 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
       group.push(`<path d="${d}" fill="none" ${strokeAttrs(s, wPx)}${markers}/>`);
     }
     group.push(orn.symbols);
+    // símbolos cinemáticos de perfil (flechas en los extremos, medias flechas, ⊙ ⊗)
+    if (prof && base) group.push(profileSvg(base, s, ctx.mmToPx, hasStroke ? s.stroke : s.profileColor));
   }
   return `<g data-id="${shape.id}"${opacity}${blend}${extraAttrs}>${group.join('')}</g>`;
 }
