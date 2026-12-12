@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v109';
+export const APP_VERSION = 'v110';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v110', 'Grupos de capas: al tocar el nombre del grupo aparece «Opacidad», un deslizador que cambia a la vez la opacidad de todas sus capas (se deshace con Ctrl+Z de una vez; también se arregló que Ctrl+Z tras mover la opacidad de una capa no volvía al valor de antes). Si las capas tenían opacidades distintas el valor dice «mixta» y al moverlo quedan todas iguales'],
   ['v109', 'Símbolos de perfil: nuevo «Halo símbolos» para rodear las medias flechas y los círculos ⊙ ⊗ con un borde claro que los hace legibles sobre fondos oscuros, con color, ancho (mm) y opacidad configurables. Va por debajo de la traza y de los símbolos, como el halo de líneas y puntos, y al activarlo toma los valores del halo de la línea si ya tiene uno'],
   ['v108', 'Exportar PNG o JPG en modo GIS es más rápido y ya no congela la pantalla: el relieve del DEM (lo más pesado) se calcula cerca del doble de rápido —el muestreo de las teselas y el sombreado se reescribieron sin cambiar ni un píxel—, el trabajo se hace por partes dejando respirar a la interfaz y el mensaje de abajo va diciendo en qué paso va (relieve, dibujo de la lámina, compresión)'],
   ['v107', 'Símbolos de perfil: el manteo se marca solo con medias flechas, como en los perfiles estructurales (se quitaron las flechas con punta entera en los extremos de la falla). La media flecha va junto a la traza únicamente en el bloque colgante y termina en medias puntas con muesca: inversa con media punta sólida arriba, normal con media punta hueca blanca abajo, y nueva «Invertida» con las dos en la misma línea. Los dibujos hechos con v104 se convierten solos'],

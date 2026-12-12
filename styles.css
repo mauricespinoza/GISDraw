@@ -1088,6 +1088,11 @@ body {
   color: var(--accent, #38bdf8);
 }
 
+.row .val.mixed {
+  font-style: italic;
+  opacity: 0.75;
+}
+
 .palette-bar {
   height: 14px;
   border-radius: 4px;
