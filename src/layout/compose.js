@@ -55,16 +55,25 @@ export function defaultLayout(doc, view) {
     geoInterval: 0, // minutos; 0 = automático
     gridStyle: 'crosses', // lines | crosses | ticks
     gridColor: '#1f2937',
-    gridLabelSize: 6, // pt
+    gridLabelSize: 6, // pt (rótulos geográficos, y UTM si utmLabelSize es null)
+    utmLabelSize: null, // pt de los rótulos UTM; null = igual que gridLabelSize
+    gridWidth: 0.18, // mm, grosor de líneas y cruces
+    crossSize: 2, // mm, medio brazo de las cruces
+    zebraWidth: 1.6, // mm, ancho del borde de cebra
+    geoFormat: 'dms', // dms (70°30'W) | dec (70,5°W)
+    gridLabelSides: 'all', // all | lb (izquierda y abajo) | tl (arriba e izquierda) | none
+    geoLimits: null, // límites escritos a mano { west, east, south, north } (° con signo)
     zebra: true,
     north: true,
-    northBg: false, // placa blanca bajo el norte cuando va sobre el mapa (por defecto transparente)
+    northStyle: 'classic', // classic | arrow | line | triangle | compass | rose | circle
+    northBg: false, // (antiguo) placa blanca bajo el norte; ahora elementBg.north
+    elementBg: {}, // fondo de cada elemento: { north: { on, color, opacity, border }, … }; por defecto transparentes
     elevbar: false, // barra de colores de la paleta del relieve (leyenda de elevación)
     elevbarTitle: 'Elevación (m s.n.m.)',
     scalebar: true, // escala gráfica (barra)
     scalenum: true, // escala numérica (1:25.000)
-    scalebarBg: null, // fondo sólido de la escala gráfica: null = automático (solo si va sobre el mapa)
-    scalenumBg: null, // ídem, escala numérica
+    scalebarBg: null, // (antiguo) fondo de la escala gráfica; ahora elementBg.scalebar
+    scalenumBg: null, // (antiguo) ídem, escala numérica
     scaleBgColor: '#ffffff',
     legend: true,
     legendWidth: 62,
@@ -210,8 +219,10 @@ export function pageGeometry(L) {
   const m = L.margin;
   const titleH = L.title && L.showTitle !== false ? 13 + (L.subtitle ? 5 : 0) : 0;
   const side = L.legend ? L.legendWidth : 0;
-  const pad = L.grid === 'none' ? 1 : L.grid === 'both' ? 9 : 7; // espacio para rótulos fuera del marco
-  const zebra = L.zebra && L.grid !== 'none' ? 1.6 : 0;
+  // espacio para rótulos fuera del marco: crece con el tamaño de los números de la grilla
+  const fsOut = (L.grid === 'utm' ? utmLabelPt(L) : L.gridLabelSize || 6) * 0.352778;
+  const pad = L.grid === 'none' ? 1 : Math.max(L.grid === 'both' ? 9 : 7, fsOut + 3.2);
+  const zebra = L.zebra && L.grid !== 'none' ? zebraWidth(L) : 0;
   let fx = m + pad + zebra;
   let fy = m + titleH + pad + zebra;
   let fw = W - 2 * m - side - 2 * (pad + zebra) - (side ? 4 : 0);
@@ -220,6 +231,94 @@ export function pageGeometry(L) {
   const custom = !!(L.frame && L.frame.w > 0 && L.frame.h > 0);
   if (custom) ({ x: fx, y: fy, w: fw, h: fh } = L.frame);
   return { W, H, fx, fy, fw, fh, side, titleH, pad, zebra, custom };
+}
+
+/** Ancho del borde de cebra (mm). */
+export function zebraWidth(L) {
+  const v = Number(L.zebraWidth);
+  return Number.isFinite(v) && v > 0 ? Math.min(8, v) : 1.6;
+}
+
+/** Tamaño (pt) de los rótulos UTM. */
+export function utmLabelPt(L) {
+  const v = Number(L.utmLabelSize);
+  return L.utmLabelSize != null && Number.isFinite(v) && v > 0 ? v : L.gridLabelSize || 6;
+}
+
+/** Qué bordes llevan rótulos de coordenadas. */
+export function labelSides(L) {
+  switch (L.gridLabelSides) {
+    case 'lb':
+      return { top: false, bottom: true, left: true, right: false };
+    case 'tl':
+      return { top: true, bottom: false, left: true, right: false };
+    case 'none':
+      return { top: false, bottom: false, left: false, right: false };
+    default:
+      return { top: true, bottom: true, left: true, right: true };
+  }
+}
+
+/** Rótulo de un meridiano o paralelo: sexagesimal (70°30'W) o grados decimales (70,5°W). */
+export function formatGeoLabel(v, isLat, fmt = 'dms', stepDeg = 1) {
+  if (fmt !== 'dec') return formatDMSShort(v, isLat);
+  const hemi = isLat ? (v < 0 ? 'S' : 'N') : v < 0 ? 'W' : 'E';
+  let d = 0;
+  while (d < 6 && Math.abs(Math.round(stepDeg * 10 ** d) - stepDeg * 10 ** d) > 1e-6) d++;
+  const a = Math.abs(v);
+  return `${a.toFixed(d).replace('.', ',')}°${a < 1e-9 ? '' : hemi}`;
+}
+
+/**
+ * Caja UTM que encierra un rectángulo geográfico {west, east, south, north}
+ * (grados con signo): sus bordes curvos se muestrean, no solo las esquinas.
+ */
+export function geoLimitsBBox(lim, n = 24) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const lon = lim.west + t * (lim.east - lim.west);
+    const lat = lim.south + t * (lim.north - lim.south);
+    for (const [lo, la] of [[lon, lim.south], [lon, lim.north], [lim.west, lat], [lim.east, lat]]) {
+      const [x, y] = fromLonLat(lo, la);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/** Valida y ordena límites geográficos; null si no sirven. */
+export function normalizeGeoLimits(lim) {
+  if (!lim) return null;
+  const v = [lim.west, lim.east, lim.south, lim.north].map(Number);
+  if (!v.every(Number.isFinite)) return null;
+  let [w, e, s, n] = v;
+  if (w > e) [w, e] = [e, w];
+  if (s > n) [s, n] = [n, s];
+  if (e - w < 1e-6 || n - s < 1e-6 || Math.abs(s) > 89 || Math.abs(n) > 89 || Math.abs(w) > 180 || Math.abs(e) > 180) return null;
+  return { west: w, east: e, south: s, north: n };
+}
+
+/**
+ * Encuadre para unos límites geográficos: centro y escala para que quepan en
+ * el marco actual; con `adjustFrame`, además el marco se achica en el lado que
+ * sobra para que sus bordes coincidan con los límites (centrado donde estaba).
+ */
+export function fitGeoLimits(L, g, lim, { round = true, adjustFrame = true } = {}) {
+  const bb = geoLimitsBBox(lim);
+  const fit = fitFrame(L, g, bb, { margin: 0, round });
+  if (!adjustFrame) return fit;
+  const k = 1000 / fit.scale;
+  const w = +Math.min(g.fw, (bb.maxX - bb.minX) * k).toFixed(2);
+  const h = +Math.min(g.fh, (bb.maxY - bb.minY) * k).toFixed(2);
+  const frame = { x: +(g.fx + (g.fw - w) / 2).toFixed(2), y: +(g.fy + (g.fh - h) / 2).toFixed(2), w, h };
+  return { ...fit, frame };
 }
 
 /** Coordenada UTM bajo un punto de la página (mm). */
@@ -279,9 +378,10 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
   const mapContent = (inner) => `<g clip-path="url(#frame)"><g class="lv">${inner}</g></g>`;
   const off = (name) => L.offsets?.[name] || [0, 0];
   // un elemento del layout (movible y eliminable): lleva su desplazamiento propio
-  const element = (el, name, svg) =>
+  // `box`: caja aproximada del elemento (mm de página) para su fondo opcional, que se mueve y escala con él
+  const element = (el, name, svg, box) =>
     svg &&
-    parts.push({ name, el, svg: `<g class="eo" transform="${elementTransform(L, el)}">${svg}</g>` });
+    parts.push({ name, el, svg: `<g class="eo" transform="${elementTransform(L, el)}">${box ? bgRect(L, el, box) : ''}${svg}</g>` });
   const part = (name, svg, extra = {}) => svg && parts.push({ name, svg, ...extra });
   const frameRect = `<rect x="${r2(g.fx)}" y="${r2(g.fy)}" width="${r2(g.fw)}" height="${r2(g.fh)}" fill="#ffffff"/>`;
   if (!transparent) part('Fondo', `<rect width="${g.W}" height="${g.H}" fill="#fff"/>${frameRect}`, { locked: true });
@@ -313,11 +413,13 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
 
   // ---- título
   if (L.title && L.showTitle !== false) {
+    const tw = Math.max(String(L.title).length * 16 * 0.352778 * 1.6 * 0.56, L.subtitle ? String(L.subtitle).length * 3.6 * 0.52 : 0);
     element(
       'title',
       'Título',
       `<text x="${r2(L.margin)}" y="${r2(L.margin + 8)}" font-family="${font}" font-size="${r2(16 * 0.352778 * 1.6)}" font-weight="700">${esc(L.title)}</text>` +
         (L.subtitle ? `<text x="${r2(L.margin)}" y="${r2(L.margin + 13.5)}" font-family="${font}" font-size="3.6" fill="#374151">${esc(L.subtitle)}</text>` : ''),
+      { x: L.margin, y: L.margin + 1.4, w: tw, h: L.subtitle ? 13.2 : 8.2 },
     );
   }
 
@@ -326,28 +428,40 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
   const centerRot = northRotation(L.center[0], L.center[1]);
   const elev = L.elevbar ? elevationLegend(doc, rasters) : null;
   if (elev) defs.push(elev.gradient);
-  const info = (x, y, w) => (L.showInfo !== false ? infoSvg(L, x, y, w, centerRot, attribution, font) : '');
+  const info = (x, y, w) => (L.showInfo !== false ? infoSvg(L, x, y, w, centerRot, attribution, font) : null);
+  const north = (cx, cy, sc) => {
+    const n = northArrow(L.northStyle, cx, cy, centerRot, font, sc);
+    element('north', 'Norte', n.svg, n.box);
+  };
+  const scaleBox = (sp, x, y) => ({ x: x - 2.5, y: y - 1.2, w: sp.mm + 10, h: 7.2 });
+  const numBox = (cx, y) => ({ x: cx - 16, y: y - 3.1, w: 32, h: 4.2 });
   if (g.side) {
-    if (L.legend) element('legend', 'Leyenda', legendSvg(doc, vectors, L, sideX, g.fy, g.side, g.fy + g.fh - 52, font, f).svg);
+    if (L.legend) {
+      const lg = legendSvg(doc, vectors, L, sideX, g.fy, g.side, g.fy + g.fh - 52, font, f);
+      element('legend', 'Leyenda', lg.svg, { x: sideX, y: g.fy, w: g.side, h: lg.bottom - g.fy - 1.5 });
+    }
     const blockY = g.fy + g.fh - 48;
-    if (L.north) element('north', 'Norte', northArrowSvg(sideX + 10, blockY + 12, centerRot, font));
+    if (L.north) north(sideX + 10, blockY + 12, 1);
     const bx0 = sideX + 22;
     const sp0 = scaleBarSpec(L.scale, g.side - 24);
-    if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx0, blockY + 6, g.side - 24, font, scaleBg(L, 'scalebarBg', false, sp0, bx0, blockY + 6)));
-    if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx0 + sp0.mm / 2, blockY + 4.6, font, scaleBg(L, 'scalenumBg', false, sp0, bx0 + sp0.mm / 2, blockY + 4.6, true)));
-    element('info', 'Datos', info(sideX, blockY + 26, g.side));
-    if (elev) element('elevbar', 'Barra de elevación', elevBarSvg(L, elev, sideX + 2, blockY - 46, font, false));
+    if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx0, blockY + 6, g.side - 24, font), scaleBox(sp0, bx0, blockY + 6));
+    if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx0 + sp0.mm / 2, blockY + 4.6, font), numBox(bx0 + sp0.mm / 2, blockY + 4.6));
+    const inf = info(sideX, blockY + 26, g.side);
+    if (inf) element('info', 'Datos', inf.svg, { x: sideX, y: blockY + 26, w: g.side, h: inf.h + 1 });
+    if (elev) element('elevbar', 'Barra de elevación', elevBarSvg(L, elev, sideX + 2, blockY - 46, font), elevBarBox(L, sideX + 2, blockY - 46));
   } else {
     const bx = g.fx + 4;
     const by = g.fy + g.fh - 22;
-    const plate = (x, y, w, h) => `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}" fill="#fff" fill-opacity="0.85" stroke="#000" stroke-width="0.2"/>`;
-    if (L.north) element('north', 'Norte', (L.northBg ? plate(bx - 2, by - 2, 16, 20) : '') + northArrowSvg(bx + 7, by + 8, centerRot, font, 0.8));
+    if (L.north) north(bx + 7, by + 8, 0.8);
     const sw = Math.min(80, g.fw - 30);
     const sp1 = scaleBarSpec(L.scale, sw);
-    if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx + 20, by + 8, sw, font, scaleBg(L, 'scalebarBg', true, sp1, bx + 20, by + 8)));
-    if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx + 20 + sp1.mm / 2, by + 3.5, font, scaleBg(L, 'scalenumBg', true, sp1, bx + 20 + sp1.mm / 2, by + 3.5, true)));
-    if (elev) element('elevbar', 'Barra de elevación', elevBarSvg(L, elev, bx - 2, by - 46, font, true));
-    element('info', 'Datos', L.showInfo !== false ? `<text x="${r2(g.fx)}" y="${r2(g.H - L.margin + 4)}" font-family="${font}" font-size="2.2" fill="#374151">${esc(crsNote(centerRot))}${attribution ? ` · ${esc(attribution)}` : ''}</text>` : '');
+    if (L.scalebar) element('scalebar', 'Escala gráfica', scaleBarSvg(L, bx + 20, by + 8, sw, font), scaleBox(sp1, bx + 20, by + 8));
+    if (L.scalenum !== false && (L.scalenum != null || L.scalebar)) element('scalenum', 'Escala numérica', scaleNumSvg(L, bx + 20 + sp1.mm / 2, by + 3.5, font), numBox(bx + 20 + sp1.mm / 2, by + 3.5));
+    if (elev) element('elevbar', 'Barra de elevación', elevBarSvg(L, elev, bx - 2, by - 46, font), elevBarBox(L, bx - 2, by - 46));
+    if (L.showInfo !== false) {
+      const t = `${crsNote(centerRot)}${attribution ? ` · ${attribution}` : ''}`;
+      element('info', 'Datos', `<text x="${r2(g.fx)}" y="${r2(g.H - L.margin + 4)}" font-family="${font}" font-size="2.2" fill="#374151">${esc(t)}</text>`, { x: g.fx, y: g.H - L.margin + 2.2, w: t.length * 2.2 * 0.5, h: 2.6 });
+    }
   }
 
   // ---- cuadros de texto del layout
@@ -382,7 +496,10 @@ function gridSvg(L, g, ext, P, defs, font) {
   if (L.grid === 'none') return '';
   const out = [];
   const col = esc(L.gridColor);
-  const fs = L.gridLabelSize * 0.352778;
+  const fs = (L.gridLabelSize || 6) * 0.352778;
+  const fsU = utmLabelPt(L) * 0.352778;
+  const lw = Number(L.gridWidth) > 0 ? Number(L.gridWidth) : 0.18;
+  const sides = labelSides(L);
   const x0 = g.fx;
   const y0 = g.fy;
   const x1 = g.fx + g.fw;
@@ -393,7 +510,9 @@ function gridSvg(L, g, ext, P, defs, font) {
   // --- UTM
   if (L.grid === 'utm' || both) {
     const wM = ext.maxX - ext.minX;
-    const step = L.gridInterval > 0 ? L.gridInterval : niceInterval(wM / 6);
+    // intervalo manual, sin pasar de ~200 líneas por eje (un intervalo muy chico colgaría la vista)
+    const hM = ext.maxY - ext.minY;
+    const step = L.gridInterval > 0 ? Math.max(L.gridInterval, Math.max(wM, hM) / 200) : niceInterval(wM / 6);
     const xs = [];
     const ys = [];
     for (let x = Math.ceil(ext.minX / step) * step; x <= ext.maxX; x += step) xs.push(x);
@@ -403,7 +522,7 @@ function gridSvg(L, g, ext, P, defs, font) {
       for (const x of xs) lines.push(`M${r2(P(x, 0)[0])} ${r2(y0)}V${r2(y1)}`);
       for (const y of ys) lines.push(`M${r2(x0)} ${r2(P(0, y)[1])}H${r2(x1)}`);
     } else if (L.gridStyle === 'crosses') {
-      const c = 2;
+      const c = Number(L.crossSize) > 0 ? Number(L.crossSize) : 2;
       for (const x of xs) for (const y of ys) {
         const [px, py] = P(x, y);
         lines.push(`M${r2(px - c)} ${r2(py)}H${r2(px + c)}M${r2(px)} ${r2(py - c)}V${r2(py + c)}`);
@@ -419,30 +538,31 @@ function gridSvg(L, g, ext, P, defs, font) {
       const py = P(0, y)[1];
       lines.push(`M${r2(x0)} ${r2(py)}h${t}M${r2(x1)} ${r2(py)}h${-t}`);
     }
-    out.push(`<path d="${lines.join('')}" fill="none" stroke="${col}" stroke-width="0.18" clip-path="url(#frame)"/>`);
+    out.push(`<path d="${lines.join('')}" fill="none" stroke="${col}" stroke-width="${r2(lw)}" clip-path="url(#frame)"/>`);
     // rótulos: afuera si es la única grilla; adentro (con halo) si hay graticulado
     const halo = both ? ' stroke="#fff" stroke-width="0.6" paint-order="stroke fill"' : '';
     const lab = (x, y, text, anchor, rot = 0) =>
-      `<text x="${r2(x)}" y="${r2(y)}" font-family="${font}" font-size="${r2(fs)}" fill="${col}" text-anchor="${anchor}"${rot ? ` transform="rotate(${rot} ${r2(x)} ${r2(y)})"` : ''}${halo}>${text}</text>`;
+      `<text x="${r2(x)}" y="${r2(y)}" font-family="${font}" font-size="${r2(fsU)}" fill="${col}" text-anchor="${anchor}"${rot ? ` transform="rotate(${rot} ${r2(x)} ${r2(y)})"` : ''}${halo}>${text}</text>`;
     const off = both ? -(t + 0.8) : zebraW + 1;
     for (const x of xs) {
       const px = P(x, 0)[0];
       const txt = fmtThousands(x);
-      out.push(lab(px, both ? y0 + t + fs + 0.4 : y0 - off - 0.4, txt, 'middle'));
-      out.push(lab(px, both ? y1 - t - 0.8 : y1 + off + fs, txt, 'middle'));
+      if (sides.top) out.push(lab(px, both ? y0 + t + fsU + 0.4 : y0 - off - 0.4, txt, 'middle'));
+      if (sides.bottom) out.push(lab(px, both ? y1 - t - 0.8 : y1 + off + fsU, txt, 'middle'));
     }
     for (const y of ys) {
       const py = P(0, y)[1];
       const txt = fmtThousands(y);
-      out.push(lab(both ? x0 + t + fs + 0.3 : x0 - off - 0.4, py, txt, 'middle', -90));
-      out.push(lab(both ? x1 - t - 0.6 : x1 + off + fs, py, txt, 'middle', -90));
+      if (sides.left) out.push(lab(both ? x0 + t + fsU + 0.3 : x0 - off - 0.4, py, txt, 'middle', -90));
+      if (sides.right) out.push(lab(both ? x1 - t - 0.6 : x1 + off + fsU, py, txt, 'middle', -90));
     }
   }
 
   // --- geográfico
   if (L.grid === 'geo' || both) {
     const bb = lonLatBBox(ext);
-    const stepMin = L.geoInterval > 0 ? L.geoInterval : niceGeoInterval(bb.east - bb.west);
+    const span = Math.max(bb.east - bb.west, bb.north - bb.south);
+    const stepMin = L.geoInterval > 0 ? Math.max(L.geoInterval, (span * 60) / 200) : niceGeoInterval(bb.east - bb.west);
     const step = stepMin / 60;
     const lons = [];
     const lats = [];
@@ -461,7 +581,7 @@ function gridSvg(L, g, ext, P, defs, font) {
         for (let i = 0; i <= N; i++) pts.push(P(...fromLonLat(bb.west + ((bb.east - bb.west) * i) / N, lat)));
         lines.push(`M${pts.map((p) => `${r2(p[0])} ${r2(p[1])}`).join('L')}`);
       }
-      out.push(`<path d="${lines.join('')}" fill="none" stroke="${col}" stroke-width="0.15" stroke-dasharray="1.2 0.8" clip-path="url(#frame)"/>`);
+      out.push(`<path d="${lines.join('')}" fill="none" stroke="${col}" stroke-width="${r2(lw * 0.83)}" stroke-dasharray="1.2 0.8" clip-path="url(#frame)"/>`);
     }
     // cruces de meridianos/paralelos con los bordes del marco (bisección)
     const edgeX = (lat, targetX) => bisect((lon) => P(...fromLonLat(lon, lat))[0] - targetX, bb.west - 1, bb.east + 1);
@@ -477,7 +597,7 @@ function gridSvg(L, g, ext, P, defs, font) {
         const px = P(...fromLonLat(lon, lat))[0];
         if (px < x0 - 0.01 || px > x1 + 0.01) continue;
         ticks.push(`M${r2(px)} ${r2(ey)}v${top ? -zebraW - 0.6 : zebraW + 0.6}`);
-        out.push(lab(px, top ? ey - off - 0.4 : ey + off + fs, esc(formatDMSShort(lon, false)), 'middle'));
+        if (top ? sides.top : sides.bottom) out.push(lab(px, top ? ey - off - 0.4 : ey + off + fs, esc(formatGeoLabel(lon, false, L.geoFormat, step)), 'middle'));
       }
     }
     for (const lat of lats) {
@@ -487,7 +607,7 @@ function gridSvg(L, g, ext, P, defs, font) {
         const py = P(...fromLonLat(lon, lat))[1];
         if (py < y0 - 0.01 || py > y1 + 0.01) continue;
         ticks.push(`M${r2(ex)} ${r2(py)}h${left ? -zebraW - 0.6 : zebraW + 0.6}`);
-        out.push(lab(left ? ex - off - 0.4 : ex + off + fs, py, esc(formatDMSShort(lat, true)), 'middle', -90));
+        if (left ? sides.left : sides.right) out.push(lab(left ? ex - off - 0.4 : ex + off + fs, py, esc(formatGeoLabel(lat, true, L.geoFormat, step)), 'middle', -90));
       }
     }
     // borde de cebra: tramos alternos entre subdivisiones del graticulado
@@ -550,8 +670,116 @@ function bisect(f, a, b) {
 
 /* ------------------------------------------------------------ elementos */
 
-export function northArrowSvg(cx, cy, rot, font, s = 1) {
-  return `<g transform="translate(${r2(cx)} ${r2(cy)}) rotate(${r2(rot)}) scale(${s})"><path d="M0 -9 L3.2 4 L0 2.2 Z" fill="#000"/><path d="M0 -9 L-3.2 4 L0 2.2 Z" fill="#fff" stroke="#000" stroke-width="0.3"/><text x="0" y="-10.5" font-family="${font}" font-size="4" font-weight="700" text-anchor="middle">N</text></g>`;
+/** Tipos de flecha de norte. */
+export const NORTH_STYLES = {
+  classic: 'Clásica (mitad negra)',
+  arrow: 'Flecha sólida',
+  line: 'Línea con punta abierta',
+  triangle: 'Triángulo',
+  compass: 'Rosa de 4 puntas',
+  rose: 'Rosa de 8 puntas',
+  circle: 'Flecha en círculo',
+};
+
+/**
+ * Dibujo de cada flecha en su sistema local (mm, la punta hacia arriba, el
+ * pie del norte en el origen aprox.) y su caja local [x, y, w, h].
+ */
+function northShape(style, font) {
+  const N = (y, size = 4) => `<text x="0" y="${y}" font-family="${font}" font-size="${size}" font-weight="700" text-anchor="middle">N</text>`;
+  const k = 'stroke="#000" stroke-width="0.3" stroke-linejoin="round"';
+  switch (style) {
+    case 'arrow':
+      return { svg: `<path d="M0 -9L4 -2.4L1.2 -2.4L1.2 5L-1.2 5L-1.2 -2.4L-4 -2.4Z" fill="#000"/>${N(-10.5)}`, box: [-4, -14, 8, 19] };
+    case 'line':
+      return { svg: `<path d="M0 5V-9M-3 -5.2L0 -9L3 -5.2" fill="none" stroke="#000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>${N(-10.5)}`, box: [-3.2, -14, 6.4, 19.2] };
+    case 'triangle':
+      return { svg: `<path d="M0 -9L4.5 5L-4.5 5Z" fill="#000"/>${N(-10.5)}`, box: [-4.5, -14, 9, 19] };
+    case 'compass': {
+      const pt = (a, len, w, fillL, fillR) => {
+        const r = (x, y) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)].map(r2).join(' ');
+        return `<path d="M0 0L${r(0, -len)}L${r(w, -w)}Z" fill="${fillR}" ${k}/><path d="M0 0L${r(0, -len)}L${r(-w, -w)}Z" fill="${fillL}" ${k}/>`;
+      };
+      let p = '';
+      for (let i = 0; i < 4; i++) p += pt((i * Math.PI) / 2, i === 0 ? 9 : 6.5, 1.8, '#fff', '#000');
+      return { svg: `<circle r="4.2" fill="none" stroke="#000" stroke-width="0.25"/>${p}${N(-10.5)}`, box: [-6.6, -14, 13.2, 20.6] };
+    }
+    case 'rose': {
+      const pt = (a, len, w) => {
+        const r = (x, y) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)].map(r2).join(' ');
+        return `<path d="M0 0L${r(0, -len)}L${r(w, -w)}Z" fill="#000" ${k}/><path d="M0 0L${r(0, -len)}L${r(-w, -w)}Z" fill="#fff" ${k}/>`;
+      };
+      let p = '';
+      for (let i = 0; i < 4; i++) p += pt(Math.PI / 4 + (i * Math.PI) / 2, 5, 1.1);
+      for (let i = 0; i < 4; i++) p += pt((i * Math.PI) / 2, i === 0 ? 9 : 7.5, 1.6);
+      return { svg: `<circle r="5.6" fill="none" stroke="#000" stroke-width="0.25"/><circle r="6.2" fill="none" stroke="#000" stroke-width="0.15"/>${p}${N(-10.5)}`, box: [-7.6, -14, 15.2, 21.6] };
+    }
+    case 'circle':
+      return { svg: `<circle r="6.5" fill="#fff" stroke="#000" stroke-width="0.35"/><path d="M0 -5.2L3 3.8L0 2L-3 3.8Z" fill="#000"/>${N(-8, 3.6)}`, box: [-6.7, -11, 13.4, 17.7] };
+    default:
+      return { svg: `<path d="M0 -9 L3.2 4 L0 2.2 Z" fill="#000"/><path d="M0 -9 L-3.2 4 L0 2.2 Z" fill="#fff" stroke="#000" stroke-width="0.3"/>${N(-10.5)}`, box: [-3.4, -14, 6.8, 18.4] };
+  }
+}
+
+/** Flecha de norte girada `rot`° en (cx, cy) con escala `s`: { svg, box } (caja en mm de página). */
+export function northArrow(style, cx, cy, rot, font, s = 1) {
+  const { svg, box } = northShape(style, font);
+  const a = (rot * Math.PI) / 180;
+  const [bx, by, bw, bh] = box;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]]) {
+    const X = cx + s * (x * Math.cos(a) - y * Math.sin(a));
+    const Y = cy + s * (x * Math.sin(a) + y * Math.cos(a));
+    x0 = Math.min(x0, X);
+    x1 = Math.max(x1, X);
+    y0 = Math.min(y0, Y);
+    y1 = Math.max(y1, Y);
+  }
+  return { svg: `<g transform="translate(${r2(cx)} ${r2(cy)}) rotate(${r2(rot)}) scale(${s})">${svg}</g>`, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+}
+
+export function northArrowSvg(cx, cy, rot, font, s = 1, style = 'classic') {
+  return northArrow(style, cx, cy, rot, font, s).svg;
+}
+
+/** Elementos del layout que pueden llevar fondo. */
+export const BG_ELEMENTS = {
+  north: 'Norte',
+  scalebar: 'Escala gráfica',
+  scalenum: 'Escala numérica',
+  elevbar: 'Barra de elevación',
+  legend: 'Leyenda',
+  title: 'Título',
+  info: 'Datos',
+};
+
+/**
+ * Fondo de un elemento: { on, color, opacity, border }. Por defecto todos van
+ * transparentes; los ajustes antiguos (northBg, scalebarBg, scalenumBg con
+ * scaleBgColor) se respetan si estaban activados a propósito.
+ */
+export function elementBg(L, el) {
+  const b = L.elementBg?.[el] || {};
+  const legacyOn = el === 'north' ? L.northBg === true : el === 'scalebar' ? L.scalebarBg === true : el === 'scalenum' ? L.scalenumBg === true : false;
+  const legacyColor = el === 'scalebar' || el === 'scalenum' ? L.scaleBgColor : null;
+  const op = Number(b.opacity);
+  return {
+    on: b.on ?? legacyOn,
+    color: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : legacyColor || '#ffffff',
+    opacity: b.opacity != null && Number.isFinite(op) ? Math.min(1, Math.max(0, op)) : el === 'north' && b.on == null && legacyOn ? 0.85 : 1,
+    border: b.border ?? (el === 'north' && b.on == null && legacyOn),
+  };
+}
+
+/** Rectángulo de fondo de un elemento (o '' si va transparente), con 1,5 mm de margen. */
+function bgRect(L, el, box) {
+  const b = elementBg(L, el);
+  if (!b.on || !(box.w > 0) || !(box.h > 0)) return '';
+  const pad = 1.5;
+  return `<rect data-bg="1" x="${r2(box.x - pad)}" y="${r2(box.y - pad)}" width="${r2(box.w + 2 * pad)}" height="${r2(box.h + 2 * pad)}" fill="${esc(b.color)}"${b.opacity < 1 ? ` fill-opacity="${r2(b.opacity)}"` : ''}${b.border ? ' stroke="#000" stroke-width="0.2"' : ''}/>`;
 }
 
 /**
@@ -569,8 +797,14 @@ export function elevationLegend(doc, rasters = []) {
   return { gradient, min: range.min, max: range.max, layer: l };
 }
 
-/** Barra de elevación: título, rampa vertical (máx. arriba) y cotas; con placa blanca si va sobre el mapa. */
-export function elevBarSvg(L, elev, x, y, font, plate) {
+/** Caja de la barra de elevación (para su fondo). */
+function elevBarBox(L, x, y) {
+  const title = String(L.elevbarTitle ?? 'Elevación (m s.n.m.)');
+  return { x: x + 0.5, y: y + 0.5, w: Math.max(22, title.length * 1.45 + 2), h: 36 };
+}
+
+/** Barra de elevación: título, rampa vertical (máx. arriba) y cotas. */
+export function elevBarSvg(L, elev, x, y, font) {
   const bw = 5;
   const bh = 28;
   const title = esc(L.elevbarTitle ?? 'Elevación (m s.n.m.)');
@@ -579,10 +813,8 @@ export function elevBarSvg(L, elev, x, y, font, plate) {
   const by = y + 6;
   const mid = (elev.min + elev.max) / 2;
   const tick = (v, yy) => `<path d="M${r2(tx + bw)} ${r2(yy)}h1" stroke="#000" stroke-width="0.2"/><text x="${r2(tx + bw + 1.8)}" y="${r2(yy + 0.9)}" font-family="${font}" font-size="2.6">${fmt(v)}</text>`;
-  const w = Math.max(24, title.length * 1.45 + 4);
   return (
     `<g>` +
-    (plate ? `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(bh + 9)}" fill="#fff" fill-opacity="0.85" stroke="#000" stroke-width="0.2"/>` : '') +
     `<text x="${r2(tx)}" y="${r2(y + 3.8)}" font-family="${font}" font-size="2.6" font-weight="700">${title}</text>` +
     `<rect x="${r2(tx)}" y="${r2(by)}" width="${bw}" height="${bh}" fill="url(#elevbar_grad)" stroke="#000" stroke-width="0.2"/>` +
     tick(elev.max, by) + tick(mid, by + bh / 2) + tick(elev.min, by + bh) +
@@ -590,19 +822,8 @@ export function elevBarSvg(L, elev, x, y, font, plate) {
   );
 }
 
-/** Fondo sólido de la escala (rectángulo) o '' si no se pidió; `auto` = valor por omisión cuando el ajuste es null. */
-function scaleBg(L, key, auto, sp, x, y, num = false) {
-  const on = L[key] == null ? auto : !!L[key];
-  if (!on) return '';
-  const fill = L.scaleBgColor || '#ffffff';
-  const box = num
-    ? { x: x - 17, y: y - 3.4, w: 34, h: 4.6 }
-    : { x: x - 4, y: y - 1.6, w: sp.mm + 14, h: 9 };
-  return `<rect x="${r2(box.x)}" y="${r2(box.y)}" width="${r2(box.w)}" height="${r2(box.h)}" fill="${esc(fill)}"/>`;
-}
-
 /** Escala gráfica: barra alternada con sus cotas. */
-export function scaleBarSvg(L, x, y, maxW, font, bg = '') {
+export function scaleBarSvg(L, x, y, maxW, font) {
   const sp = scaleBarSpec(L.scale, maxW);
   const seg = sp.mm / sp.parts;
   const parts = [];
@@ -616,12 +837,12 @@ export function scaleBarSvg(L, x, y, maxW, font, bg = '') {
     if (i % every && i !== sp.parts) continue;
     labels.push(`<text x="${r2(x + i * seg)}" y="${r2(y + 4.6)}" font-family="${font}" font-size="2.4" text-anchor="middle">${sp.fmt((sp.totalM * i) / sp.parts)}${i === sp.parts ? ` ${sp.unit}` : ''}</text>`);
   }
-  return `<g>${bg}${parts.join('')}${labels.join('')}</g>`;
+  return `<g>${parts.join('')}${labels.join('')}</g>`;
 }
 
 /** Escala numérica («Escala 1:25.000»), centrada en `cx`. */
-export function scaleNumSvg(L, cx, y, font, bg = '') {
-  return `<g>${bg}<text x="${r2(cx)}" y="${r2(y)}" font-family="${font}" font-size="2.8" text-anchor="middle">Escala 1:${fmtThousands(L.scale).replace(/ /g, '.')}</text></g>`;
+export function scaleNumSvg(L, cx, y, font) {
+  return `<g><text x="${r2(cx)}" y="${r2(y)}" font-family="${font}" font-size="2.8" text-anchor="middle">Escala 1:${fmtThousands(L.scale).replace(/ /g, '.')}</text></g>`;
 }
 
 function infoSvg(L, x, y, w, rot, attribution, font) {
@@ -632,12 +853,13 @@ function infoSvg(L, x, y, w, rot, attribution, font) {
   if (L.notes) for (const t of wrap(L.notes, 52)) lines.push([t, 2.2, 400]);
   if (attribution) for (const t of wrap(`Fuentes: ${attribution}`, 56)) lines.push([t, 1.9, 400]);
   let yy = y;
-  return lines
+  const svg = lines
     .map(([t, fs, fw]) => {
       yy += fs * 1.35;
       return `<text x="${r2(x)}" y="${r2(yy)}" font-family="${font}" font-size="${fs}" font-weight="${fw}" fill="#111827">${esc(t)}</text>`;
     })
     .join('');
+  return { svg, h: yy - y };
 }
 
 function wrap(text, n) {
