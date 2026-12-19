@@ -136,6 +136,8 @@ export async function geotiffToUtmImage(info) {
  */
 export async function writeUtmGeoTIFF(rgba, w, h, x0, y1, cell) {
   const GeoTIFF = await loadGeoTIFF();
+  // `cell`: tamaño del píxel en m, o [ancho, alto] si no es cuadrado
+  const [cx, cy] = Array.isArray(cell) ? cell : [cell, cell];
   const metadata = {
     width: w,
     height: h,
@@ -143,7 +145,7 @@ export async function writeUtmGeoTIFF(rgba, w, h, x0, y1, cell) {
     BitsPerSample: [8, 8, 8, 8],
     PhotometricInterpretation: 2,
     ExtraSamples: [2],
-    ModelPixelScale: [cell, cell, 0],
+    ModelPixelScale: [cx, cy, 0],
     ModelTiepoint: [0, 0, 0, x0, y1, 0],
     GTModelTypeGeoKey: 1,
     GTRasterTypeGeoKey: 1,

@@ -1164,6 +1164,8 @@ class App {
       gis && item('GeoTIFF / ASCII grid de elevación…', () => this.importDemForLayer(null)),
       gis && item('GeoTIFF imagen (orto, mapa escaneado)…', () => this.importImage()),
       gis && item('Georreferenciar imagen (JPG/PNG/TIFF)…', () => this.startGeoref()),
+      h('div', { class: 'mh' }, 'Georreferenciar'),
+      item('Georreferenciar capas dibujadas (vectores e imágenes)…', () => this.startVectorGeoref()),
       h('div', { class: 'mh' }, 'Dibujo'),
       item('Illustrator (.ai, .svg) / PDF vectorial, una capa por capa…', () => this.importSvgFile()),
       !gis && item('Imagen (PNG / JPG) como capa de imagen…', () => this.importPlainImage()),
@@ -1191,6 +1193,8 @@ class App {
       item('SVG de la vista (vectorial)', () => this.exportView('svg')),
       gis && h('div', { class: 'mh' }, 'GIS'),
       gis && item('GeoPackage (todas las capas, con estilo QGIS)', () => this.exportGpkg()),
+      gis && item('GeoPackage de una capa, un grupo o capas elegidas…', () => this.exportGpkgDialog()),
+      gis && item('GeoTIFF georreferenciado de una imagen o relieve…', () => this.exportGeoTIFFDialog()),
       gis && item('Simbología QGIS (.qlr) + GeoPackage', () => this.exportQLR()),
       gis && item('Estilo QGIS (.qml) de la capa activa', () => this.exportQML()),
       gis && item('GeoJSON de la capa activa (WGS84)', () => this.exportGeoJSON(true)),
@@ -3729,12 +3733,218 @@ class App {
     this.message('');
   }
 
-  async exportGpkg() {
+  /**
+   * GeoPackage con estilo de QGIS (en `layer_styles`, como estilo por defecto:
+   * QGIS lo aplica al agregar la capa). `layerIds` null = todas las capas
+   * vectoriales. Con `qlr` también va el .qlr (árbol de capas con su orden).
+   */
+  async exportGpkg({ layerIds = null, name = null, qlr = false, quiet = false } = {}) {
+    const doc = this.history.doc;
+    const base = fileBase(name || doc.title);
     this.message('Generando GeoPackage…', 0);
     const { exportGeoPackage } = await import('./io/gpkg.js');
-    const bytes = await exportGeoPackage(this.history.doc);
-    download(new Blob([bytes], { type: 'application/geopackage+sqlite3' }), `${fileBase(this.history.doc.title)}.gpkg`);
-    this.message('GeoPackage exportado (EPSG:32719, con estilo QGIS)');
+    const manifest = [];
+    let bytes;
+    try {
+      bytes = await exportGeoPackage(doc, { layerIds, manifest });
+    } catch (err) {
+      this.message(err.message, 6000);
+      return 0;
+    }
+    download(new Blob([bytes], { type: 'application/geopackage+sqlite3' }), `${base}.gpkg`, 'application/geopackage+sqlite3');
+    if (qlr) {
+      const { buildQLR } = await import('./io/qml.js');
+      await new Promise((r) => setTimeout(r, 400));
+      download(buildQLR(manifest, { gpkgName: `${base}.gpkg`, title: name || doc.title || 'GISDrawer' }), `${base}.qlr`, 'application/xml');
+    }
+    if (!quiet) this.message(`GeoPackage exportado: ${base}.gpkg, ${manifest.length} tabla(s) en EPSG:32719, con su simbología para QGIS${qlr ? ` (+ ${base}.qlr)` : ''}`, 7000);
+    return manifest.length;
+  }
+
+  /**
+   * Exportar a GeoPackage eligiendo qué: todo, la capa activa, un grupo de
+   * capas o capas sueltas; en un solo archivo, uno por capa o uno por grupo.
+   * `preset`: { which: 'all'|'active'|'g:<id>'|'pick', ids: [...] }.
+   */
+  async exportGpkgDialog(preset = {}) {
+    const doc = this.history.doc;
+    const vec = doc.layers.filter((l) => l.kind === 'vector' && l.items.length).reverse();
+    if (!vec.length) return this.message('No hay capas vectoriales con objetos para exportar', 5000);
+    const groups = (doc.layerGroups || []).filter((g) => vec.some((l) => l.group === g.id));
+    const gname = (id) => groups.find((g) => g.id === id)?.name;
+    const active = vec.find((l) => l.id === doc.activeLayerId);
+    const which = {
+      all: `Todas las capas vectoriales (${vec.length})`,
+      ...(active ? { active: `La capa activa: ${active.name}` } : {}),
+      ...Object.fromEntries(groups.map((g) => [`g:${g.id}`, `Grupo «${g.name}» (${vec.filter((l) => l.group === g.id).length} capas)`])),
+      pick: 'Elegir capas…',
+    };
+    const last = this.settings.gpkgExport || {};
+    const presetIds = new Set(preset.ids || []);
+    const v = await askForm({
+      title: 'Exportar a GeoPackage',
+      hint: 'Una tabla por capa (y por tipo de geometría), en UTM 19S (EPSG:32719), con su simbología y etiquetas guardadas como estilo por defecto: QGIS las aplica solo al agregar la capa. Los atributos van como columnas.',
+      fields: [
+        { key: 'which', label: 'Qué exportar', type: 'select', options: which, value: which[preset.which] ? preset.which : 'all' },
+        ...vec.map((l) => ({ key: `L:${l.id}`, label: `${l.group ? `${gname(l.group)} › ` : ''}${l.name} (${l.items.length})`, type: 'check', value: presetIds.size ? presetIds.has(l.id) : l.id === doc.activeLayerId, when: (x) => x.which === 'pick' })),
+        { key: 'split', label: 'Archivos', type: 'select', options: { one: 'Un solo .gpkg con todas las capas elegidas', layer: 'Un .gpkg por capa', group: 'Un .gpkg por grupo de capas' }, value: last.split || 'one' },
+        { key: 'qlr', label: 'Incluir .qlr (abre en QGIS todas las capas, en orden y agrupadas)', type: 'check', value: !!last.qlr },
+      ],
+      ok: 'Exportar',
+      validate: (x) => (x.which === 'pick' && !vec.some((l) => x[`L:${l.id}`]) ? 'Marca al menos una capa' : ''),
+    });
+    if (!v) return;
+    this.saveSettings({ gpkgExport: { split: v.split, qlr: v.qlr } });
+    let chosen;
+    if (v.which === 'all') chosen = vec;
+    else if (v.which === 'active') chosen = [active];
+    else if (v.which.startsWith('g:')) chosen = vec.filter((l) => l.group === v.which.slice(2));
+    else chosen = vec.filter((l) => v[`L:${l.id}`]);
+    // conjuntos de capas → un archivo cada uno
+    const title = v.which.startsWith('g:') ? gname(v.which.slice(2)) : v.which === 'active' ? active.name : doc.title;
+    let sets;
+    if (v.split === 'layer') sets = chosen.map((l) => ({ name: l.name, ids: [l.id] }));
+    else if (v.split === 'group') {
+      const by = new Map();
+      for (const l of chosen) {
+        const k = l.group && gname(l.group) ? l.group : '';
+        if (!by.has(k)) by.set(k, []);
+        by.get(k).push(l.id);
+      }
+      sets = [...by].map(([k, ids]) => ({ name: k ? gname(k) : chosen.length === ids.length ? title : `${doc.title || 'dibujo'}_sin_grupo`, ids }));
+    } else sets = [{ name: title, ids: chosen.map((l) => l.id) }];
+    let files = 0;
+    let tables = 0;
+    for (const s of sets) {
+      if (files) await new Promise((r) => setTimeout(r, 600)); // el navegador bloquea descargas seguidas
+      const n = await this.exportGpkg({ layerIds: s.ids, name: s.name, qlr: v.qlr, quiet: true });
+      if (n) {
+        files++;
+        tables += n;
+      }
+    }
+    if (files) this.message(`${files} GeoPackage(s) exportado(s), ${tables} tabla(s) con su simbología para QGIS (EPSG:32719)${v.qlr ? ', cada uno con su .qlr' : ''}`, 7000);
+  }
+
+  /** Capas y objetos raster que se pueden exportar a GeoTIFF. */
+  rasterExportables() {
+    const doc = this.history.doc;
+    const out = [];
+    for (const l of doc.layers.slice().reverse()) {
+      if (l.kind === 'image' && imageFiles.get(l.settings.fileId)) out.push({ value: `L:${l.id}`, label: l.name, hint: 'Capa de imagen' });
+      else if (l.kind === 'hillshade' && this.mode === 'gis') out.push({ value: `L:${l.id}`, label: l.name, hint: 'Relieve sombreado' });
+      else if (l.kind === 'vector') {
+        walkShapes(l.items, (s) => {
+          if (s.type === 'image' && imageHrefs.get(s.fileId)) out.push({ value: `S:${l.id}:${s.id}`, label: s.name || 'Imagen', hint: `Imagen en la capa ${l.name}` });
+        });
+      }
+    }
+    return out;
+  }
+
+  async exportGeoTIFFDialog() {
+    const items = this.rasterExportables();
+    if (!items.length) return this.message('No hay imágenes ni relieves para exportar', 5000);
+    const v = items.length === 1 ? items[0].value : await askChoice({ title: 'Exportar GeoTIFF (UTM 19S)', hint: 'Elige el ráster: sale georreferenciado en EPSG:32719, con transparencia, listo para QGIS.', items });
+    if (!v) return;
+    const [kind, a, b] = v.split(':');
+    return kind === 'L' ? this.exportRasterGeoTIFF(a) : this.exportImageShapeGeoTIFF(a, b);
+  }
+
+  /** Capa de imagen o relieve → GeoTIFF georreferenciado (EPSG:32719). */
+  async exportRasterGeoTIFF(layerId) {
+    const layer = findLayer(this.history.doc, layerId);
+    if (!layer) return;
+    if (layer.kind === 'hillshade') return this.exportHillshade(layerId);
+    if (layer.kind !== 'image') return this.message('Esa capa no es un ráster', 4000);
+    try {
+      this.message('Generando GeoTIFF…', 0);
+      const s = layer.settings;
+      const rec = await loadFile(s.fileId);
+      const name = `${fileBase(layer.name)}_utm19s.tif`;
+      // sin cambios desde que se importó: el GeoTIFF original, con su resolución completa
+      if (rec?.buffer && /\.tiff?$/i.test(rec.name || '') && !rec.epsg && !s.bounds && !s.crop && !s.adjust) {
+        const { readGeoTIFF } = await import('./io/geotiff.js');
+        const info = await readGeoTIFF(rec.buffer.slice(0)).catch(() => null);
+        if (info?.epsg) {
+          download(new Blob([rec.buffer], { type: 'image/tiff' }), name.replace('_utm19s', ''), 'image/tiff');
+          return this.message(`GeoTIFF exportado (el original, EPSG:${info.epsg})`, 5000);
+        }
+      }
+      const { imageRectFull, drawImageRect } = await import('./raster/rasterView.js');
+      const r = await imageRectFull(layer);
+      if (!r) throw new Error('La imagen aún no está cargada');
+      const bm = r.bitmap;
+      const c = r.crop;
+      const W = Math.max(1, Math.round(c ? (1 - c.l - c.r) * bm.width : bm.width));
+      const H = Math.max(1, Math.round(c ? (1 - c.t - c.b) * bm.height : bm.height));
+      const cv = new OffscreenCanvas(W, H);
+      const g = cv.getContext('2d');
+      drawImageRect(g, r, 0, 0, W, H);
+      const rgba = g.getImageData(0, 0, W, H).data;
+      if ((layer.opacity ?? 1) < 1) for (let k = 3; k < rgba.length; k += 4) rgba[k] = Math.round(rgba[k] * layer.opacity);
+      const { writeUtmGeoTIFF } = await import('./io/geotiff.js');
+      const buf = await writeUtmGeoTIFF(rgba, W, H, r.x0, r.y1, [(r.x1 - r.x0) / W, (r.y1 - r.y0) / H]);
+      download(new Blob([buf], { type: 'image/tiff' }), name, 'image/tiff');
+      this.message(`GeoTIFF exportado: ${W} × ${H} px, ${((r.x1 - r.x0) / W).toFixed(2)} m/píxel, EPSG:32719`, 6000);
+    } catch (err) {
+      this.message(`No se pudo exportar el GeoTIFF: ${err.message}`, 7000);
+    }
+  }
+
+  /** Imagen colocada en una capa vectorial (girada o no) → GeoTIFF alineado al norte. */
+  async exportImageShapeGeoTIFF(layerId, shapeId) {
+    try {
+      const layer = findLayer(this.history.doc, layerId);
+      let shape = null;
+      walkShapes(layer?.items || [], (s) => {
+        if (s.id === shapeId) shape = s;
+      });
+      const href = shape && imageHrefs.get(shape.fileId);
+      if (!href) throw new Error('La imagen no está cargada');
+      this.message('Generando GeoTIFF…', 0);
+      const bm = await createImageBitmap(await (await fetch(href.url || href.data)).blob());
+      const cr = shape.crop || {};
+      const [l, t, rr, b] = [cr.l || 0, cr.t || 0, cr.r || 0, cr.b || 0];
+      const k = Math.min(1, 8000 / Math.max(bm.width * (1 - l - rr), bm.height * (1 - t - b)));
+      const W = Math.max(1, Math.round(bm.width * (1 - l - rr) * k));
+      const H = Math.max(1, Math.round(bm.height * (1 - t - b) * k));
+      const cv = new OffscreenCanvas(W, H);
+      const g = cv.getContext('2d');
+      g.drawImage(bm, l * bm.width, t * bm.height, (1 - l - rr) * bm.width, (1 - t - b) * bm.height, 0, 0, W, H);
+      const data = g.getImageData(0, 0, W, H);
+      // píxel → mundo: el paralelogramo tl, tr, bl de la imagen visible
+      const { tl, tr, bl } = shape;
+      const fwd = ([cx, cy]) => [tl.x + ((tr.x - tl.x) * cx) / W + ((bl.x - tl.x) * cy) / H, tl.y + ((tr.y - tl.y) * cx) / W + ((bl.y - tl.y) * cy) / H];
+      const ax = [(tr.x - tl.x) / W, (tr.y - tl.y) / W];
+      const ay = [(bl.x - tl.x) / H, (bl.y - tl.y) / H];
+      const det = ax[0] * ay[1] - ay[0] * ax[1];
+      const inv = ([x, y]) => {
+        const dx = x - tl.x;
+        const dy = y - tl.y;
+        return [(dx * ay[1] - dy * ay[0]) / det, (ax[0] * dy - ax[1] * dx) / det];
+      };
+      const { warpToUtm } = await import('./georef.js');
+      const out = warpToUtm(data, W, H, { forward: fwd, inverse: inv }, { maxSize: 8192 });
+      const op = shape.style?.opacity ?? 1;
+      if (op < 1) for (let q = 3; q < out.rgba.length; q += 4) out.rgba[q] = Math.round(out.rgba[q] * op);
+      const { writeUtmGeoTIFF } = await import('./io/geotiff.js');
+      const buf = await writeUtmGeoTIFF(out.rgba, out.w, out.h, out.x0, out.y1, out.cell);
+      download(new Blob([buf], { type: 'image/tiff' }), `${fileBase(shape.name || 'imagen')}_utm19s.tif`, 'image/tiff');
+      this.message(`GeoTIFF exportado: ${out.w} × ${out.h} px, ${out.cell.toFixed(2)} m/píxel, EPSG:32719`, 6000);
+    } catch (err) {
+      this.message(`No se pudo exportar el GeoTIFF: ${err.message}`, 7000);
+    }
+  }
+
+  /** Georreferenciar lo dibujado (capas vectoriales e imágenes) por puntos de control. */
+  async startVectorGeoref() {
+    if (this.mode !== 'gis') {
+      this.setMode('gis');
+      this.message('Modo GIS activado: la georreferenciación necesita coordenadas y mapa base', 5000);
+    }
+    const { startVectorGeoref } = await import('./ui/vectorGeorefSession.js');
+    startVectorGeoref(this);
   }
 
   /**
@@ -3812,7 +4022,7 @@ class App {
       hint: `El tamaño en papel sale de la escala de referencia 1:${doc.refScale.toLocaleString('es-CL')}. Más dpi, más píxeles: 300 dpi para imprimir, 72–96 para pantalla.`,
       fields: [
         { key: 'area', label: 'Qué exportar', type: 'select', options: areas, value: areas[last.area] ? last.area : canvasMode ? 'sheet' : 'all' },
-        { key: 'format', label: 'Formato', type: 'select', options: Object.fromEntries(Object.entries(IMAGE_FORMATS).map(([k, f]) => [k, f.label])), value: last.format || 'png' },
+        { key: 'format', label: 'Formato', type: 'select', options: Object.fromEntries(Object.entries(IMAGE_FORMATS).filter(([, f]) => !f.geo || !canvasMode).map(([k, f]) => [k, f.label])), value: IMAGE_FORMATS[last.format] && !(IMAGE_FORMATS[last.format].geo && canvasMode) ? last.format : 'png' },
         { key: 'dpi', label: 'Resolución', type: 'select', options: Object.fromEntries(IMAGE_DPIS.map((d) => [d, `${d} dpi${d === 72 ? ' (pantalla)' : d === 300 ? ' (impresión)' : d >= 1200 ? ' (muy pesado)' : ''}`])), value: last.dpi || 300 },
         { key: 'quality', label: 'Calidad', type: 'number', min: 10, max: 100, step: 1, unit: '%', value: last.quality || 92, when: (x) => IMAGE_FORMATS[x.format].quality },
         { key: 'background', label: 'Fondo', type: 'select', options: { white: 'Blanco', transparent: 'Transparente' }, value: last.background || 'white', when: (x) => IMAGE_FORMATS[x.format].alpha },
@@ -3841,10 +4051,15 @@ class App {
       const hPx = mmToPx(geometry.H, dpi);
       this.message(`Generando imagen ${format.toUpperCase()}: dibujando ${wPx.toLocaleString('es-CL')} × ${hPx.toLocaleString('es-CL')} px…`, 0);
       await paintFrame();
-      const canvas = await rasterizeSvg(svg, wPx, hPx, { background: transparent ? null : '#ffffff', willReadFrequently: format === 'tiff' });
+      const canvas = await rasterizeSvg(svg, wPx, hPx, { background: transparent ? null : '#ffffff', willReadFrequently: format === 'tiff' || format === 'geotiff' });
       const ctx = canvas.getContext('2d');
       let blob;
-      if (format === 'tiff') {
+      if (format === 'geotiff') {
+        // la región es un rectángulo del mundo: cada píxel mide rect.w / wPx metros
+        const { writeUtmGeoTIFF } = await import('./io/geotiff.js');
+        const buf = await writeUtmGeoTIFF(ctx.getImageData(0, 0, wPx, hPx).data, wPx, hPx, rect.x, rect.y + rect.h, [rect.w / wPx, rect.h / hPx]);
+        blob = new Blob([buf], { type: 'image/tiff' });
+      } else if (format === 'tiff') {
         blob = buildTiff({ width: wPx, height: hPx, dpi, alpha: transparent, readRows: (y, n) => ctx.getImageData(0, y, wPx, n).data });
       } else {
         const raw = await new Promise((res) => canvas.toBlob(res, fmt.mime, quality / 100));
@@ -3860,8 +4075,8 @@ class App {
           .replace(/[\u0300-\u036f]/g, '')
           .replace(/[^\w-]+/g, '_')
           .replace(/^_+|_+$/g, '') || 'mapa';
-      download(blob, `${base}_${dpi}dpi.${fmt.ext}`, fmt.mime);
-      this.message(`Imagen ${format.toUpperCase()} exportada: ${wPx.toLocaleString('es-CL')} × ${hPx.toLocaleString('es-CL')} px a ${dpi} dpi (${(blob.size / 1e6).toFixed(1)} MB)`, 7000);
+      download(blob, `${base}_${dpi}dpi${fmt.geo ? '_utm19s' : ''}.${fmt.ext}`, fmt.mime);
+      this.message(`${fmt.geo ? 'GeoTIFF (EPSG:32719)' : `Imagen ${format.toUpperCase()}`} exportad${fmt.geo ? 'o' : 'a'}: ${wPx.toLocaleString('es-CL')} × ${hPx.toLocaleString('es-CL')} px a ${dpi} dpi (${(blob.size / 1e6).toFixed(1)} MB)`, 7000);
     } catch (err) {
       this.message(`No se pudo exportar la imagen: ${err.message}`, 8000);
     }

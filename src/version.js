@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v110';
+export const APP_VERSION = 'v111';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v111', 'Georreferenciar lo dibujado: Importar → «Georreferenciar capas dibujadas» (o el botón en cada capa o grupo) mueve capas vectoriales e imágenes de un dibujo de Illustrator, PDF o croquis a su lugar real con puntos de control (un toque en el dibujo y otro en el mapa base, o las coordenadas escritas), Helmert, afín, polinomial o thin-plate, con vista previa y residuos. Exportar: GeoPackage de una capa, un grupo o capas elegidas (uno o varios archivos, con .qlr opcional) y GeoTIFF georreferenciado de imágenes, relieves y de la vista o el dibujo completo. Arreglado: QGIS no aplicaba la simbología guardada en el GeoPackage (ahora la carga sola al agregar la capa)'],
   ['v110', 'Grupos de capas: al tocar el nombre del grupo aparece «Opacidad», un deslizador que cambia a la vez la opacidad de todas sus capas (se deshace con Ctrl+Z de una vez; también se arregló que Ctrl+Z tras mover la opacidad de una capa no volvía al valor de antes). Si las capas tenían opacidades distintas el valor dice «mixta» y al moverlo quedan todas iguales'],
   ['v109', 'Símbolos de perfil: nuevo «Halo símbolos» para rodear las medias flechas y los círculos ⊙ ⊗ con un borde claro que los hace legibles sobre fondos oscuros, con color, ancho (mm) y opacidad configurables. Va por debajo de la traza y de los símbolos, como el halo de líneas y puntos, y al activarlo toma los valores del halo de la línea si ya tiene uno'],
   ['v108', 'Exportar PNG o JPG en modo GIS es más rápido y ya no congela la pantalla: el relieve del DEM (lo más pesado) se calcula cerca del doble de rápido —el muestreo de las teselas y el sombreado se reescribieron sin cambiar ni un píxel—, el trabajo se hace por partes dejando respirar a la interfaz y el mensaje de abajo va diciendo en qué paso va (relieve, dibujo de la lámina, compresión)'],

@@ -151,6 +151,8 @@ CREATE TABLE gpkg_geometry_columns (table_name TEXT NOT NULL, column_name TEXT N
 CREATE TABLE layer_styles (id INTEGER PRIMARY KEY AUTOINCREMENT, f_table_catalog TEXT, f_table_schema TEXT, f_table_name TEXT, f_geometry_column TEXT, styleName TEXT, styleQML TEXT, styleSLD TEXT, useAsDefault BOOLEAN, description TEXT, owner TEXT, ui TEXT, update_time DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 INSERT INTO gpkg_spatial_ref_sys VALUES ('Undefined cartesian SRS', -1, 'NONE', -1, 'undefined', '');
 INSERT INTO gpkg_spatial_ref_sys VALUES ('Undefined geographic SRS', 0, 'NONE', 0, 'undefined', '');
+INSERT INTO gpkg_spatial_ref_sys VALUES ('WGS 84 geodetic', 4326, 'EPSG', 4326, 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AXIS["Latitude",NORTH],AXIS["Longitude",EAST],AUTHORITY["EPSG","4326"]]', 'longitude/latitude coordinates in decimal degrees on the WGS 84 spheroid');
+INSERT INTO gpkg_contents (table_name, data_type, identifier, description) VALUES ('layer_styles', 'attributes', 'layer_styles', 'Estilos de QGIS');
 `;
 
 const GEOM_NAME = { point: 'POINT', line: 'LINESTRING', polygon: 'POLYGON' };
@@ -256,7 +258,8 @@ export async function exportGeoPackage(doc, { layerIds = null, tol = 0.1, manife
       const legend = textOnly ? styles.map(() => 'Textos') : legendLabels(namesOf);
       const fieldSpec = textOnly ? null : fieldRendererSpec(layer.renderer, subset, fields, types);
       db.run(
-        'INSERT INTO layer_styles (f_table_name, f_geometry_column, styleName, styleQML, styleSLD, useAsDefault, description) VALUES (?,?,?,?,?,1,?)',
+        // QGIS solo toma el estilo por defecto si catálogo y esquema son '' (no NULL)
+        "INSERT INTO layer_styles (f_table_catalog, f_table_schema, f_table_name, f_geometry_column, styleName, styleQML, styleSLD, useAsDefault, description, owner, ui) VALUES ('', '', ?, ?, ?, ?, ?, 1, ?, '', '')",
         [table, 'geom', layer.name, buildCategorizedQML(qStyles, kind, labelCfg, legend, fieldSpec), '', 'GISDrawer'],
       );
       manifest?.push({ table, name: kinds.length > 1 ? `${layer.name} (${SUFFIX[kind]})` : layer.name, kind, styles: qStyles, labels: legend, labelCfg, fieldSpec, opacity: layer.opacity });
