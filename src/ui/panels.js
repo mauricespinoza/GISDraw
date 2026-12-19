@@ -174,6 +174,8 @@ export class Panels {
       'Georreferenciación',
       h('p', { class: 'hint' }, 'Carga un mapa escaneado, una foto o una figura (JPG, PNG o TIFF) y ubícala con puntos de control: un toque en la imagen y otro en el mapa. Transformaciones Helmert, afín, polinomial y thin-plate spline, con residuos por punto.'),
       btn('Abrir imagen para georreferenciar…', () => this.app.startGeoref(), 'primary'),
+      h('p', { class: 'hint' }, 'Para lo DIBUJADO o importado de Illustrator/PDF (capas vectoriales y sus imágenes): un toque en el dibujo y otro en el lugar real (o sus coordenadas). Mueve las capas elegidas de una vez.'),
+      btn('Georreferenciar capas dibujadas…', () => this.app.startVectorGeoref(), 'primary'),
     );
   }
 
@@ -538,7 +540,11 @@ export class Panels {
       if (l.kind === 'vector') {
         actions.append(
           btn('Zoom a capa', () => app.zoomToShapes(l.items)),
-          ...(app.mode === 'gis' ? [btn('Aplicar QML/QLR', () => app.applyQmlToLayer(l.id))] : []),
+          ...(app.mode === 'gis' ? [btn('Aplicar QML/QLR', () => app.applyQmlToLayer(l.id)), btn('GeoPackage', () => app.exportGpkg({ layerIds: [l.id], name: l.name }))] : []),
+          btn('Georreferenciar', () => {
+            app.history.silent({ ...this.doc, activeLayerId: l.id });
+            app.startVectorGeoref();
+          }),
           btn('Seleccionar todo', () => {
             app.history.silent({ ...this.doc, activeLayerId: l.id });
             app.editor.selectLayer(l.id);
@@ -548,6 +554,7 @@ export class Panels {
       if (l.kind === 'image') {
         actions.append(
           btn('Zoom a imagen', () => app.zoomToImage(l)),
+          ...(app.mode === 'gis' ? [btn('GeoTIFF', () => app.exportRasterGeoTIFF(l.id))] : []),
           btn('Ajustes de imagen', () => {
             this.imageLayerId = l.id;
             this.show('image');
@@ -655,6 +662,13 @@ export class Panels {
           btn('Renombrar', async () => {
             const n = await askText('Renombrar grupo', g.name, { label: 'Nombre', validate: (v) => (v ? '' : 'Escribe un nombre.') });
             if (n) setGroup({ name: n });
+          }),
+          ...(app.mode === 'gis' && members.some((m) => m.kind === 'vector' && m.items.length)
+            ? [btn('GeoPackage del grupo', () => app.exportGpkgDialog({ which: `g:${g.id}` }))]
+            : []),
+          btn('Georreferenciar', () => {
+            app.history.silent({ ...this.doc, activeLayerId: (members.find((m) => m.kind === 'vector') || members[0])?.id || this.doc.activeLayerId });
+            app.startVectorGeoref();
           }),
           btn('Desagrupar', () => {
             this.expanded.delete(key);

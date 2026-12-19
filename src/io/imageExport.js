@@ -10,6 +10,7 @@ export const IMAGE_FORMATS = {
   jpg: { label: 'JPG (liviano, sin transparencia)', mime: 'image/jpeg', ext: 'jpg', alpha: false, quality: true },
   tiff: { label: 'TIFF (sin compresión, admite transparencia)', mime: 'image/tiff', ext: 'tif', alpha: true },
   webp: { label: 'WebP (liviano, admite transparencia)', mime: 'image/webp', ext: 'webp', alpha: true, quality: true },
+  geotiff: { label: 'GeoTIFF georreferenciado (UTM 19S, para QGIS)', mime: 'image/tiff', ext: 'tif', alpha: true, geo: true },
 };
 
 export const IMAGE_DPIS = [72, 96, 150, 200, 300, 400, 600, 1200];
