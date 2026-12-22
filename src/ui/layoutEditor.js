@@ -1004,8 +1004,9 @@ export class LayoutEditor {
    * leyenda ni marco— a la escala de referencia: la base de «Exportar imagen». Las capas raster
    * (mapa base, relieve, imágenes) salen a la resolución `dpi`.
    * @returns {{ svg: string, geometry: { W: number, H: number } }} W, H en mm de papel
+   * Con `illustrator`, el SVG sale en puntos y solo con lo que cae en la región (ver composeLayout).
    */
-  async renderRegion(rect, { dpi, transparent = false, signal } = {}) {
+  async renderRegion(rect, { dpi, transparent = false, illustrator = false, signal } = {}) {
     const doc = this.app.history.doc;
     const W = (rect.w * 1000) / doc.refScale;
     const H = (rect.h * 1000) / doc.refScale;
@@ -1017,14 +1018,14 @@ export class LayoutEditor {
       frame: { x: 0, y: 0, w: W, h: H }, scale: doc.refScale, center: [rect.x + rect.w / 2, rect.y + rect.h / 2], symbolScale: 'paper',
     };
     const rasters = await this.rasters(L, dpi, { signal });
-    return composeLayout(doc, L, rasters, '', { transparent, bare: true });
+    return composeLayout(doc, L, rasters, '', { transparent, illustrator, bare: true });
   }
 
-  async build(dpi, signal) {
+  async build(dpi, signal, opts = {}) {
     const L = this.L;
     const rasters = await this.rasters(L, dpi, { signal });
     // en Canvas no hay coordenadas: la lámina sale sin grilla
-    return composeLayout(this.app.history.doc, this.app.mode === 'gis' ? L : { ...L, grid: 'none' }, rasters, this.attribution());
+    return composeLayout(this.app.history.doc, this.app.mode === 'gis' ? L : { ...L, grid: 'none' }, rasters, this.attribution(), opts);
   }
 
   async preview() {
@@ -1315,7 +1316,7 @@ export class LayoutEditor {
     const what = kind === 'jsx' ? 'script de Illustrator' : kind.toUpperCase();
     this.app.message(`Generando ${what} a ${L.dpi} dpi: relieve y capas raster…`, 0);
     await paintFrame();
-    const built = await this.build(L.dpi);
+    const built = await this.build(L.dpi, undefined, { illustrator: kind === 'svg' || kind === 'jsx' });
     const { svg, geometry } = built;
     if (kind === 'svg') return { blob: new Blob([svg], { type: 'image/svg+xml' }), filename: `${name}.svg`, mime: 'image/svg+xml' };
     if (kind === 'jsx') {

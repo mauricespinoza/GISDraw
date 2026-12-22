@@ -26,6 +26,7 @@ import { hasProfileSymbols, profileParts } from './profileSymbols.js';
 import { patternDef } from './patterns.js';
 import { flattenNodes, imageCorners, imageCrop } from './vector.js';
 import { compoundHaloSvg } from './compound.js';
+import { dataUriSize } from './io/aiSvg.js';
 import { anchorOf, hardSpaces, layoutText, measureText } from './textLayout.js';
 
 export const DASHES = {
@@ -163,11 +164,27 @@ const capFor = (style) => (DASHES[style.dash]?.round ? 'round' : style.cap || 'r
 
 /* -------------------------------------------------------------- definiciones */
 
-function gradientDef(id, style) {
+/** `box` ({x, y, w, h} en unidades de salida): el mismo degradado con coordenadas propias en vez de fracciones de la caja. */
+function gradientDef(id, style, box = null) {
   const g = style.gradient || { angle: 90, stops: [] };
+  const n = (v) => +v.toFixed(3);
   const stops = (g.stops || [])
     .map(([o, c, a]) => `<stop offset="${o}" stop-color="${esc(c)}" stop-opacity="${a ?? 1}"/>`)
     .join('');
+  if (box && style.fillType === 'radial') {
+    return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${n(box.w / 2)}" gradientTransform="matrix(1 0 0 ${+(box.h / box.w).toFixed(6)} ${n(box.x + box.w / 2)} ${n(box.y + box.h / 2)})">${stops}</radialGradient>`;
+  }
+  if (box) {
+    // En fracciones de la caja, t = 0,5 + (u−0,5)·cos a − (v−0,5)·sen a: en unidades de salida sigue siendo
+    // lineal, así que basta su gradiente (gx, gy) para ubicar t = 0 y t = 1 sin deformar el espacio.
+    const a = ((g.angle ?? 0) * Math.PI) / 180;
+    const gx = Math.cos(a) / box.w;
+    const gy = -Math.sin(a) / box.h;
+    const q = 0.5 / (gx * gx + gy * gy);
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n(cx - gx * q)}" y1="${n(cy - gy * q)}" x2="${n(cx + gx * q)}" y2="${n(cy + gy * q)}">${stops}</linearGradient>`;
+  }
   if (style.fillType === 'radial') {
     return `<radialGradient id="${id}" cx="0.5" cy="0.5" r="0.5">${stops}</radialGradient>`;
   }
@@ -202,6 +219,32 @@ function markerDef(id, kind, style, orient) {
     ? `fill="${esc(style.stroke)}" fill-opacity="${style.strokeOpacity ?? 1}"`
     : `fill="none" stroke="${esc(style.stroke)}" stroke-opacity="${style.strokeOpacity ?? 1}" stroke-width="1.6" stroke-linejoin="round"`;
   return `<marker id="${id}" viewBox="0 0 10 10" refX="${m.ref}" refY="5" markerWidth="${size}" markerHeight="${size}" orient="${orient}" markerUnits="strokeWidth" overflow="visible"><path d="${m.d}" ${paint}/></marker>`;
+}
+
+/**
+ * La punta de flecha dibujada como trazado propio, igual que la pintaría su
+ * <marker>: Illustrator no respeta `markerUnits` ni `auto-start-reverse` y las
+ * deja de otro tamaño o al revés. `end`: { x, y, ang } hacia donde apunta.
+ */
+function markerSvg(kind, style, end, wPx) {
+  const m = markerPath(kind);
+  if (!m || !end) return '';
+  const k = (3.2 * (style.markerSize || 1) * wPx) / 10;
+  const c = k * Math.cos(end.ang);
+  const s = k * Math.sin(end.ang);
+  const mat = [c, s, -s, c].map((v) => +v.toFixed(6)).concat([end.x - c * m.ref + s * 5, end.y - s * m.ref - c * 5].map((v) => +v.toFixed(3)));
+  const paint = m.fill
+    ? `fill="${esc(style.stroke)}" fill-opacity="${style.strokeOpacity ?? 1}" stroke="none"`
+    : `fill="none" stroke="${esc(style.stroke)}" stroke-opacity="${style.strokeOpacity ?? 1}" stroke-width="1.6" stroke-linejoin="round"`;
+  return `<path d="${m.d}" transform="matrix(${mat.join(' ')})" ${paint}/>`;
+}
+
+/** Extremo de una línea y hacia dónde sale ({ x, y, ang }), de sus nodos o de la polilínea `pts` ya dibujada. */
+function lineEnd(shape, P, pts, start) {
+  const q = pts || shape.nodes.flatMap((n, i, all) => [...(i && n.hIn ? [n.hIn] : []), n, ...(i < all.length - 1 && n.hOut ? [n.hOut] : [])]).map((p) => P(p.x, p.y));
+  const seq = start ? q : [...q].reverse();
+  const from = seq.find((p) => Math.hypot(p[0] - seq[0][0], p[1] - seq[0][1]) > 1e-6);
+  return from ? { x: seq[0][0], y: seq[0][1], ang: Math.atan2(seq[0][1] - from[1], seq[0][0] - from[0]) } : null;
 }
 
 /* ------------------------------------------------------------- símbolos */
@@ -243,7 +286,8 @@ export function pointSymbolD(shape, cx, cy, r) {
  *
  * @param ctx { P(x,y)->[sx,sy], mmToPx, ptToPx, viewW, viewH, defs: string[], uid }
  *   `defs` acumula gradientes, marcadores y máscaras; `uid` evita colisiones
- *   de ids entre capas.
+ *   de ids entre capas. `ai`: salida para Illustrator (puntas de flecha como
+ *   trazados, imágenes en píxeles, degradados y recortes con coordenadas propias).
  */
 export function shapeToSvg(shape, ctx, extraAttrs = '') {
   if (shape.visible === false) return '';
@@ -282,6 +326,7 @@ export function imageToSvg(shape, ctx, extraAttrs = '') {
   const [tl, tr, , bl] = imageCorners(shape).map(([x, y]) => ctx.P(x, y));
   const m = [tr[0] - tl[0], tr[1] - tl[1], bl[0] - tl[0], bl[1] - tl[1], tl[0], tl[1]].map((v) => +v.toFixed(4));
   const op = shape.style?.opacity ?? 1;
+  if (ctx.ai && href) return imageForAi(shape, href, e, m, ctx, extraAttrs);
   const opAttr = op < 1 ? ` opacity="${op}"` : '';
   const transform = `matrix(${m.join(' ')})`;
   // sin archivo (aún cargando o perdido): un marco gris en su lugar
@@ -298,6 +343,34 @@ export function imageToSvg(shape, ctx, extraAttrs = '') {
     return `<g data-id="${shape.id}" transform="${transform}"${opAttr}${extraAttrs}>${ctx.defs ? '' : clip}<image x="${n(-c.l / w)}" y="${n(-c.t / h)}" width="${n(1 / w)}" height="${n(1 / h)}" preserveAspectRatio="none" href="${esc(href)}" clip-path="url(#${cid})"/></g>`;
   }
   return `<image data-id="${shape.id}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" href="${esc(href)}" transform="${transform}"${opAttr}${extraAttrs}/>`;
+}
+
+/**
+ * Imagen para Illustrator: con su tamaño real en píxeles (no un cuadro de
+ * 1 × 1 estirado por la matriz, que deja las imágenes deformadas o sin
+ * dibujar en los programas que no siguen `preserveAspectRatio="none"`).
+ */
+function imageForAi(shape, href, entry, m, ctx, extraAttrs) {
+  const c = imageCrop(shape);
+  const fw = 1 - c.l - c.r; // fracción visible
+  const fh = 1 - c.t - c.b;
+  if (entry.size === undefined) entry.size = dataUriSize(href);
+  const size = entry.size || { w: Math.hypot(m[0], m[1]) / fw, h: Math.hypot(m[2], m[3]) / fh };
+  // de píxeles de la imagen entera a la salida
+  const a = [m[0], m[1]].map((v) => v / (fw * size.w));
+  const b = [m[2], m[3]].map((v) => v / (fh * size.h));
+  const x = c.l * size.w;
+  const y = c.t * size.h;
+  const mat = [...a, ...b].map((v) => +v.toFixed(8)).concat([m[4] - a[0] * x - b[0] * y, m[5] - a[1] * x - b[1] * y].map((v) => +v.toFixed(4)));
+  const op = shape.style?.opacity ?? 1;
+  const img = `<image width="${size.w}" height="${size.h}" preserveAspectRatio="none" href="${esc(href)}"/>`;
+  let inner = img;
+  if (fw < 1 || fh < 1) {
+    const cid = `${ctx.uid ?? ''}ic${shape.id}`;
+    ctx.defs.push(`<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><rect x="${x}" y="${y}" width="${fw * size.w}" height="${fh * size.h}"/></clipPath>`);
+    inner = `<g clip-path="url(#${cid})">${img}</g>`;
+  }
+  return `<g data-id="${shape.id}" transform="matrix(${mat.join(' ')})"${op < 1 ? ` opacity="${op}"` : ''}${extraAttrs}>${inner}</g>`;
 }
 
 function groupToSvg(g, ctx, extraAttrs) {
@@ -322,12 +395,33 @@ function groupToSvg(g, ctx, extraAttrs) {
     .join('')}</g>${maskVisible}</g>`;
 }
 
+/** Caja de una forma en unidades de salida ({x, y, w, h}), o null si es degenerada. */
+function outBox(shape, ctx) {
+  let pts;
+  if (shape.type === 'text') return null;
+  if (shape.type === 'point') {
+    const [x, y] = ctx.P(shape.x, shape.y);
+    const r = Math.max(ctx.pxUnit ?? 1, ((shape.style.pointSize || 2.5) * ctx.mmToPx) / 2);
+    // triángulo y estrella no llenan su cuadro: se quedan con el degradado por fracciones
+    if (shape.style.pointShape === 'triangle' || shape.style.pointShape === 'star') return null;
+    pts = [[x - r, y - r], [x + r, y + r]];
+  } else pts = screenLine(shape, ctx.P, ctx.flatTol ?? 0.3);
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of pts) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  return x1 - x0 > 1e-6 && y1 - y0 > 1e-6 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
 function fillPaint(shape, ctx) {
   const s = shape.style;
   if (!s.fill || s.fill === 'none') return 'fill="none"';
   if (s.fillType === 'linear' || s.fillType === 'radial') {
     const gid = `${ctx.uid}f${shape.id}`;
-    ctx.defs.push(gradientDef(gid, s));
+    ctx.defs.push(gradientDef(gid, s, ctx.ai ? outBox(shape, ctx) : null));
     return `fill="url(#${gid})" fill-opacity="${s.fillOpacity ?? 1}"`;
   }
   return `fill="${esc(s.fill)}" fill-opacity="${s.fillOpacity ?? 1}"`;
@@ -418,7 +512,7 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
     }
     if (!hasStroke && s.casing && (s.casingWidth || 0) > 0) {
       // sin trazo, el halo sigue el contorno del relleno: una banda solo por fuera
-      group.unshift(`<path d="${d}" fill="none" stroke="${esc(s.casingColor || '#ffffff')}" stroke-opacity="${s.casingOpacity ?? 1}" stroke-width="${r2(2 * s.casingWidth * ctx.mmToPx)}" stroke-linejoin="${s.join || 'round'}" clip-path="url(#${outsideClip(shape, d, ctx)})"/>`);
+      group.unshift(`<path d="${d}" fill="none" stroke="${esc(s.casingColor || '#ffffff')}" stroke-opacity="${s.casingOpacity ?? 1}" stroke-width="${r2(2 * s.casingWidth * ctx.mmToPx)}" stroke-linejoin="${s.join || 'round'}" clip-path="url(#${outsideClip(shape, d, ctx, 'o', s.casingWidth * ctx.mmToPx)})"/>`);
     }
     if (hasStroke) {
       const align = s.align || 'outside';
@@ -433,11 +527,8 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
         group.push(`<path d="${d}" fill="none" ${strokeAttrs(s, wPx)}/>`);
       } else {
         const cid = `${ctx.uid}c${shape.id}`;
-        const W = ctx.viewW;
-        const H = ctx.viewH;
-        const big = `M${-W * 4} ${-H * 4}H${W * 5}V${H * 5}H${-W * 4}Z`;
         ctx.defs.push(
-          `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path d="${align === 'outside' ? big : ''}${d}" clip-rule="evenodd"/></clipPath>`,
+          `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path d="${sideClipD(shape, d, ctx, align === 'outside', wPx + cw)}" clip-rule="evenodd"/></clipPath>`,
         );
         if (cw > 0) group.push(`${casing(2 * (wPx + cw))} clip-path="url(#${cid})"/>`);
         group.push(`<path d="${d}" fill="none" ${strokeAttrs(s, 2 * wPx)} clip-path="url(#${cid})"/>`);
@@ -448,7 +539,8 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
     const prof = hasProfileSymbols(s);
     const base = (s.ornament && s.ornament !== 'none') || s.wavy || prof ? screenLine(shape, ctx.P, tol) : null;
     // discordancia: la misma línea, ondulada; halo, trazo y puntas la siguen
-    if (s.wavy && base) d = ptsD(wavyPoints(base, (s.waveAmp ?? 0.7) * ctx.mmToPx, (s.waveLen ?? 3.6) * ctx.mmToPx));
+    const wave = s.wavy && base ? wavyPoints(base, (s.waveAmp ?? 0.7) * ctx.mmToPx, (s.waveLen ?? 3.6) * ctx.mmToPx) : null;
+    if (wave) d = ptsD(wave);
     // ornamentos (dientes, tics, flechas): el halo va POR DEBAJO de la traza
     let orn = { halo: '', symbols: '' };
     if (base && s.ornament && s.ornament !== 'none' && hasStroke && 9 * (25.4 / 96) * ctx.mmToPx * (s.ornamentSize || 1) >= 1.5 * (ctx.pxUnit ?? 1)) {
@@ -472,17 +564,23 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
     }
     if (hasStroke) {
       let markers = '';
-      if (s.markerEnd && s.markerEnd !== 'none') {
+      let tips = '';
+      if (ctx.ai) {
+        for (const [kind, start] of [[s.markerEnd, false], [s.markerStart, true]]) {
+          if (kind && kind !== 'none') tips += markerSvg(kind, s, lineEnd(shape, ctx.P, wave, start), wPx);
+        }
+      }
+      if (!ctx.ai && s.markerEnd && s.markerEnd !== 'none') {
         const mid = `${ctx.uid}me${shape.id}`;
         ctx.defs.push(markerDef(mid, s.markerEnd, s, 'auto'));
         markers += ` marker-end="url(#${mid})"`;
       }
-      if (s.markerStart && s.markerStart !== 'none') {
+      if (!ctx.ai && s.markerStart && s.markerStart !== 'none') {
         const mid = `${ctx.uid}ms${shape.id}`;
         ctx.defs.push(markerDef(mid, s.markerStart, s, 'auto-start-reverse'));
         markers += ` marker-start="url(#${mid})"`;
       }
-      group.push(`<path d="${d}" fill="none" ${strokeAttrs(s, wPx)}${markers}/>`);
+      group.push(`<path d="${d}" fill="none" ${strokeAttrs(s, wPx)}${markers}/>${tips}`);
     }
     group.push(orn.symbols);
     if (profP) group.push(profP.symbols);
@@ -491,13 +589,45 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
 }
 
 /** Recorte «todo menos el interior de `d`» (para bandas que solo se ven por fuera); devuelve su id. */
-function outsideClip(shape, d, ctx, suffix = 'o') {
+function outsideClip(shape, d, ctx, suffix = 'o', band = 0) {
   const cid = `${ctx.uid}${suffix}${shape.id}`;
-  const W = ctx.viewW;
-  const H = ctx.viewH;
-  const big = `M${-W * 4} ${-H * 4}H${W * 5}V${H * 5}H${-W * 4}Z`;
-  ctx.defs.push(`<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path d="${big}${d}" clip-rule="evenodd"/></clipPath>`);
+  ctx.defs.push(`<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path d="${sideClipD(shape, d, ctx, true, band)}" clip-rule="evenodd"/></clipPath>`);
   return cid;
+}
+
+/**
+ * Trazado de recorte de un borde: lo de adentro de la forma, o (`outside`) todo
+ * menos eso. Para Illustrator el rectángulo exterior es ceñido (`band`: ancho
+ * del borde) y los contornos alternan su sentido, así el recorte vale igual con
+ * la regla par-impar que con la de sentido; si se lee con la otra regla, el
+ * borde saldría con el doble del grosor.
+ */
+function sideClipD(shape, d, ctx, outside, band = 0) {
+  if (!ctx.ai || (shape.type !== 'path' && shape.type !== 'point')) {
+    const W = ctx.viewW;
+    const H = ctx.viewH;
+    return `${outside ? `M${-W * 4} ${-H * 4}H${W * 5}V${H * 5}H${-W * 4}Z` : ''}${d}`;
+  }
+  const b = outBox(shape, ctx) || { x: 0, y: 0, w: ctx.viewW, h: ctx.viewH };
+  // las esquinas en punta sobresalen hasta 4 veces el grosor
+  const pad = 5 * band + 2 * (ctx.pxUnit ?? 1) + (shape.type === 'point' ? b.w : 0);
+  const [x0, y0, x1, y1] = [b.x - pad, b.y - pad, b.x + b.w + pad, b.y + b.h + pad].map(r2);
+  if (shape.type === 'point') {
+    // el círculo se traza antihorario y los demás símbolos, horarios
+    const cw = shape.style.pointShape && shape.style.pointShape !== 'circle';
+    return `${cw ? `M${x0} ${y0}V${y1}H${x1}V${y0}Z` : `M${x0} ${y0}H${x1}V${y1}H${x0}Z`}${d}`;
+  }
+  const ring = (nodes, cw) => {
+    const area = nodes.reduce((sum, n, i) => {
+      const m = nodes[(i + 1) % nodes.length];
+      const pts = [n, n.hOut || n, m.hIn || m, m].map((p) => ctx.P(p.x, p.y));
+      for (let k = 0; k < 3; k++) sum += pts[k][0] * pts[k + 1][1] - pts[k + 1][0] * pts[k][1];
+      return sum;
+    }, 0);
+    const list = area > 0 === cw ? nodes : [...nodes].reverse().map((n) => ({ ...n, hIn: n.hOut, hOut: n.hIn }));
+    return nodesD(list, true, ctx.P);
+  };
+  return `${outside ? `M${x0} ${y0}H${x1}V${y1}H${x0}Z` : ''}${ring(shape.nodes, false)}${(shape.holes || []).map((h) => ring(h, true)).join('')}`;
 }
 
 /** Hash corto y estable de un texto, para ids de definiciones compartidas. */
@@ -531,7 +661,7 @@ export function pointToSvg(shape, ctx, extraAttrs = '') {
     if (linear) halo = `<path d="${d}" ${paint} stroke-width="${r2(Math.max(wPx, r * 0.3) + 2 * cw)}" stroke-linecap="round"/>`;
     else {
       const edge = s.stroke && s.stroke !== 'none' && wPx > 0 ? wPx : 0;
-      halo = `<path d="${d}" ${paint} stroke-width="${r2(edge + 2 * cw)}" clip-path="url(#${outsideClip(shape, d, ctx, 'h')})"/>`;
+      halo = `<path d="${d}" ${paint} stroke-width="${r2(edge + 2 * cw)}" clip-path="url(#${outsideClip(shape, d, ctx, 'h', edge + cw)})"/>`;
     }
   }
   return `<g data-id="${shape.id}"${opacity}${extraAttrs}>${halo}<path d="${d}" ${fill} ${stroke}/></g>`;
@@ -547,6 +677,8 @@ export function textToSvg(shape, ctx, extraAttrs = '') {
   const [x, y] = ctx.P(shape.x, shape.y);
   const fs = shape.fontSize * ctx.ptToPx;
   if (fs < 0.8 * (ctx.pxUnit ?? 1)) return '';
+  // en mm, dos decimales no bastan para que 9 pt sean 9 pt exactos en Illustrator
+  const rs = ctx.ai ? (v) => +v.toFixed(6) : r2;
   const m = layoutText(shape, fs, ctx.mmToPx, textMeasurer(shape));
   const boxed = m.boxed;
   const anchor = anchorOf(shape);
@@ -561,9 +693,9 @@ export function textToSvg(shape, ctx, extraAttrs = '') {
         const attrs = [];
         if (k === 0) attrs.push(...first);
         if (st.scale && st.scale !== 1) {
-          attrs.push(`font-size="${r2(fs * st.scale)}"`);
-          if (m.track) attrs.push(`letter-spacing="${r2(m.track * st.scale)}"`);
-          if (m.wordGap) attrs.push(`word-spacing="${r2(m.wordGap * st.scale)}"`);
+          attrs.push(`font-size="${rs(fs * st.scale)}"`);
+          if (m.track) attrs.push(`letter-spacing="${rs(m.track * st.scale)}"`);
+          if (m.wordGap) attrs.push(`word-spacing="${rs(m.wordGap * st.scale)}"`);
         }
         if (st.bold !== undefined) attrs.push(`font-weight="${st.bold ? 700 : 400}"`);
         if (st.italic !== undefined) attrs.push(`font-style="${st.italic ? 'italic' : 'normal'}"`);
@@ -571,23 +703,27 @@ export function textToSvg(shape, ctx, extraAttrs = '') {
         return `<tspan${attrs.length ? ` ${attrs.join(' ')}` : ''}>${esc(hardSpaces(pc.t)) || (k === 0 ? ' ' : '')}</tspan>`;
       })
       .join('');
+  // altura de cada renglón: relativa al anterior (dy) o, para Illustrator, absoluta (y)
+  let base = y;
+  const baseY = m.lines.map((l, i) => (base += i === 0 ? 0 : l.adv));
   const build = (withFill) =>
     m.lines
       .map((l, i) => {
         const dy = i === 0 ? 0 : r2(l.adv);
+        const down = (d) => (ctx.ai ? `y="${r2(baseY[i])}"` : `dy="${d}"`);
         if (l.words) {
           return l.words
-            .map((w, k) => spans(w.pieces, [`x="${r2(x + w.x)}"`, `dy="${k === 0 ? dy : 0}"`, 'text-anchor="start"'], withFill))
+            .map((w, k) => spans(w.pieces, [`x="${r2(x + w.x)}"`, down(k === 0 ? dy : 0), 'text-anchor="start"'], withFill))
             .join('');
         }
-        return spans(l.pieces.length ? l.pieces : [{ t: '', st: {} }], [`x="${r2(x + lineX)}"`, `dy="${dy}"`], withFill);
+        return spans(l.pieces.length ? l.pieces : [{ t: '', st: {} }], [`x="${r2(x + lineX)}"`, down(dy)], withFill);
       })
       .join('');
   const rot = shape.rotation ? ` transform="rotate(${shape.rotation} ${r2(x)} ${r2(y)})"` : '';
   const opacity = s.opacity != null && s.opacity < 1 ? ` opacity="${s.opacity}"` : '';
   const spacing =
-    (m.track ? ` letter-spacing="${r2(m.track)}"` : '') + (m.wordGap ? ` word-spacing="${r2(m.wordGap)}"` : '');
-  const common = `x="${r2(x + lineX)}" y="${r2(y)}"${rot} font-family="${esc(shape.fontFamily)}" font-size="${r2(fs)}" font-weight="${shape.fontWeight || 400}"${
+    (m.track ? ` letter-spacing="${rs(m.track)}"` : '') + (m.wordGap ? ` word-spacing="${rs(m.wordGap)}"` : '');
+  const common = `x="${r2(x + lineX)}" y="${r2(y)}"${rot} font-family="${esc(shape.fontFamily)}" font-size="${rs(fs)}" font-weight="${shape.fontWeight || 400}"${
     shape.italic ? ' font-style="italic"' : ''
   } text-anchor="${boxed && m.align === 'justify' ? 'start' : anchor}"${spacing} xml:space="preserve"`;
   // El halo es un texto APARTE por debajo, con el trazo del grosor del halo; el

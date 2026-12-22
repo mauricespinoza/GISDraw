@@ -68,9 +68,11 @@ const jsStr = (s) => JSON.stringify(String(s)).replace(/[\u007f-￿]/g, (c) => `
 
 /** SVG autónomo de una parte de la lámina, con un marco invisible del tamaño de la página para ubicarla. */
 export function partSvg(part, layout) {
-  const { W, H } = layout.geometry;
+  // `layout.pt`: ya viene en puntos (composeLayout con `illustrator`)
+  const { W, H } = layout.pt || layout.geometry;
+  const u = layout.pt ? 'pt' : 'mm';
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}"><defs>${layout.defs}</defs><rect id="gd_marco" x="0" y="0" width="${W}" height="${H}" fill="none" stroke="none"/>${part.svg}</svg>`;
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}${u}" height="${H}${u}" viewBox="0 0 ${W} ${H}"><defs>${layout.defs}</defs><rect id="gd_marco" x="0" y="0" width="${W}" height="${H}" fill="none" stroke="none"/>${part.svg}</svg>`;
 }
 
 /**
@@ -78,7 +80,8 @@ export function partSvg(part, layout) {
  * @param layout resultado de `composeLayout` (svg, parts, defs, geometry)
  */
 export function illustratorJsx(layout, { title = 'Mapa' } = {}) {
-  const { W, H } = layout.geometry;
+  const { W, H } = layout.pt || layout.geometry;
+  const u = layout.pt ? 'pt' : 'mm';
   const parts = layout.parts.map((p) => ({ name: p.name, svg: partSvg(p, layout), opacity: p.opacity ?? 1, blend: BLEND_AI[p.blend] || '', locked: !!p.locked }));
   const list = parts
     .map((p) => `{name:${jsStr(p.name)},opacity:${+p.opacity.toFixed(3)},blend:${jsStr(p.blend)},locked:${p.locked},svg:${jsStr(p.svg)}}`)
@@ -87,15 +90,15 @@ export function illustratorJsx(layout, { title = 'Mapa' } = {}) {
   // todo el script en ASCII: ExtendScript no siempre lee bien UTF-8 sin BOM
   return `// GISDrawer -> Illustrator: ${ascii(title)}
 // Ejecutar en Illustrator: Archivo > Scripts > Otro script... y elegir este archivo.
-// Crea un documento de ${W} x ${H} mm con una capa de Illustrator por cada parte
+// Crea un documento de ${W} x ${H} ${u} con una capa de Illustrator por cada parte
 // de la lamina (capas del mapa, etiquetas, grilla, marco, leyenda...).
 #target illustrator
 (function () {
-  var MM = 72 / 25.4;
+  var U = ${layout.pt ? '1' : '72 / 25.4'};
   var parts = [
 ${list}
   ];
-  var doc = app.documents.add(DocumentColorSpace.RGB, ${W} * MM, ${H} * MM);
+  var doc = app.documents.add(DocumentColorSpace.RGB, ${W} * U, ${H} * U);
   app.coordinateSystem = CoordinateSystem.ARTBOARDCOORDINATESYSTEM;
   var first = doc.layers[0];
   var errors = [];
@@ -111,8 +114,12 @@ ${list}
     f.close();
     try {
       var g = layer.groupItems.createFromFile(f);
-      g.position = [0, 0];
-      try { g.pageItems.getByName('gd_marco').remove(); } catch (e1) {}
+      // la posicion de un grupo cuenta tambien lo que esconden sus mascaras: se ubica por el marco de la hoja
+      try {
+        var m = g.pageItems.getByName('gd_marco');
+        g.translate(-m.position[0], -m.position[1]);
+        m.remove();
+      } catch (e1) { g.position = [0, 0]; }
       if (p.blend) { try { g.blendingMode = BlendModes[p.blend]; } catch (e2) {} }
       g.name = p.name;
     } catch (e) {

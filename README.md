@@ -52,6 +52,7 @@ node test/georef.test.mjs    # transformaciones, residuos y remuestreo
 node test/view.test.mjs      # rotación de la vista (gesto de dos dedos)
 node test/ornaments.test.mjs # ornamentos, onda, tramas, halos
 node test/richtext.test.mjs # texto con formato por tramos (color/tamaño/negrita/cursiva)
+node test/aisvg.test.mjs     # SVG en puntos para Illustrator
 node test/pdf.test.mjs       # Illustrator (.ai) / PDF vectorial: capas, colores, textos
 node test/mode.test.mjs      # modos Canvas/GIS, hoja del lienzo y valores por defecto
 node test/freehand.test.mjs  # lápiz: suavizado 0–100 % y re-suavizado del trazo
@@ -570,7 +571,7 @@ márgenes; escala exacta y centro; **grilla UTM** (cruces, líneas o marcas) y/o
 verdadero** girado por la convergencia de meridianos del centro; **escala
 gráfica y numérica**; **leyenda automática** (un símbolo por estilo, rotulado
 con el campo de etiqueta); título, subtítulo, autor, fecha, notas, datum y
-fuentes. Exporta **PDF**, **SVG** (en mm reales, editable en Illustrator) y
+fuentes. Exporta **PDF**, **SVG** (a tamaño real, en puntos, editable en Illustrator) y
 **PNG** a 150–400 dpi. El relieve se recalcula a la resolución de salida, y
 las rasters se componen con sus modos de fusión antes de entrar al PDF (que no
 entiende `mix-blend-mode`).
@@ -704,6 +705,14 @@ Inkscape) se pega como dibujo.
   portapapeles un SVG en puntos con la simbología ya dibujada (ornamentos,
   tramas, halos, ondas). Si se vuelve a pegar en GISDrawer, vuelve exacto y
   en su lugar georreferenciado (lleva las formas originales dentro).
+- *Exportar lo que se ve (o la hoja del lienzo, o todo)*: Exportar → «SVG de lo
+  que se ve en pantalla» o «Illustrator o SVG: vista, hoja o todo…». Solo van
+  los objetos que caen en el encuadre, un grupo por capa, y con máscara de
+  recorte solo en las capas con algo cortado por el borde. El SVG sale en
+  puntos y a tamaño real de papel, sin importar el zoom: 9 pt son 9 pt. Las
+  puntas de flecha van como trazados, las imágenes con su proporción y los
+  textos con la fuente que se ve en pantalla (`src/io/aiSvg.js`). Si pasa del
+  máximo de Illustrator (16383 pt), todo se reduce en la misma proporción.
 - *Exportar con capas*: Layout → «Illustrator con capas (.jsx)». En
   Illustrator, Archivo → Scripts → Otro script… y elegir el archivo: crea un
   documento del tamaño de la lámina con una capa de Illustrator por cada capa
