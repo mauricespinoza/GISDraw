@@ -16,7 +16,7 @@ import { LayoutEditor } from './ui/layoutEditor.js';
 import { ALIGN_ICONS, ICONS } from './ui/icons.js';
 import { h, popSlider, popSliderOpen } from './ui/dom.js';
 import { askChoice, askConfirm, askForm, askText } from './ui/dialog.js';
-import { DASHES, defaultStyle, embedImageHrefs, imageHrefs } from './style.js';
+import { DASHES, defaultStyle, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
 import { makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
@@ -1186,11 +1186,13 @@ class App {
       item('Illustrator con capas (.jsx)', lay('jsx')),
       item('SVG de la lámina con capas (Illustrator, Inkscape)', lay('svg')),
       item('JPG de la lámina (fondo blanco)', lay('jpg')),
+      h('div', { class: 'mh' }, 'Illustrator / SVG'),
+      item('SVG de lo que se ve en pantalla (Illustrator, por capas)', () => this.exportView('svg')),
+      item('Illustrator o SVG: vista, hoja o todo, con opciones…', () => this.exportVectorDialog()),
       h('div', { class: 'mh' }, 'Imagen'),
       item('Imagen (PNG, JPG, TIFF, WebP) con dpi a elección…', () => this.exportImageDialog()),
       item('PNG de la vista (tal como se ve)', () => this.exportView('png')),
       item('JPG de la vista (tal como se ve, fondo blanco)', () => this.exportView('jpg')),
-      item('SVG de la vista (vectorial)', () => this.exportView('svg')),
       gis && h('div', { class: 'mh' }, 'GIS'),
       gis && item('GeoPackage (todas las capas, con estilo QGIS)', () => this.exportGpkg()),
       gis && item('GeoPackage de una capa, un grupo o capas elegidas…', () => this.exportGpkgDialog()),
@@ -3997,7 +3999,85 @@ class App {
     download(new Blob([buf], { type: 'image/tiff' }), 'relieve_utm19s.tif');
   }
 
-  /** Vista actual a PNG / JPG (raster compuesto) o SVG (vectores + rasters incrustados). */
+  /** Áreas que se pueden exportar (imagen y SVG para Illustrator). */
+  exportAreas() {
+    return {
+      ...(this.mode !== 'gis' ? { sheet: 'Hoja del lienzo' } : {}),
+      all: 'Todo lo dibujado (capas visibles)',
+      view: 'Lo que se ve ahora en pantalla',
+    };
+  }
+
+  /** Rectángulo del mundo {x, y, w, h} de un área de `exportAreas` (null si no hay nada dibujado). */
+  exportRegion(area) {
+    const doc = this.history.doc;
+    const v = this.view;
+    if (area === 'sheet') return canvasRect(doc);
+    if (area === 'view') return { x: v.cx - (v.vw * v.mpp) / 2, y: v.cy - (v.vh * v.mpp) / 2, w: v.vw * v.mpp, h: v.vh * v.mpp };
+    return unionBBox(allTopShapes(doc).map((x) => shapeBBox(x.shape, this.editor.est())));
+  }
+
+  /** SVG para Illustrator (o script .jsx) de la vista, la hoja del lienzo o todo lo dibujado. */
+  async exportVectorDialog() {
+    const doc = this.history.doc;
+    const { view, ...rest } = this.exportAreas();
+    const areas = { view, ...rest };
+    const last = this.settings.vectorExport || {};
+    const v = await askForm({
+      title: 'Exportar a Illustrator / SVG',
+      hint: `Sale en puntos y a su tamaño real de papel (escala de referencia 1:${doc.refScale.toLocaleString('es-CL')}): un texto de 9 pt es de 9 pt en Illustrator, sin importar el zoom. Solo van los objetos que caen en el área; los que cruzan el borde quedan con máscara de recorte.`,
+      fields: [
+        { key: 'area', label: 'Qué exportar', type: 'select', options: areas, value: areas[last.area] ? last.area : 'view' },
+        { key: 'format', label: 'Formato', type: 'select', options: { svg: 'SVG (un grupo por capa)', jsx: 'Script de Illustrator .jsx (una capa real por capa)' }, value: last.format === 'jsx' ? 'jsx' : 'svg' },
+        { key: 'background', label: 'Fondo', type: 'select', options: { transparent: 'Sin fondo', white: 'Rectángulo blanco' }, value: last.background || 'transparent' },
+        { key: 'dpi', label: 'Capas de imagen', type: 'select', options: Object.fromEntries([150, 200, 300, 400, 600].map((d) => [d, `${d} dpi`])), value: last.dpi || 300 },
+      ],
+      ok: 'Exportar',
+      validate: (x) => {
+        const r = this.exportRegion(x.area);
+        return r && r.w > 0 && r.h > 0 ? '' : 'No hay nada que exportar en esa área (¿hay objetos en capas visibles?)';
+      },
+    });
+    if (!v) return;
+    const opts = { format: v.format, background: v.background, dpi: Number(v.dpi) };
+    this.saveSettings({ vectorExport: { area: v.area, ...opts } });
+    if (v.area === 'view') await this.straightenView();
+    const rect = this.exportRegion(v.area);
+    if (v.area === 'all') {
+      // que no se corten los bordes, puntas y ornamentos de lo que está en la orilla
+      const { symbolReach } = await import('./layout/compose.js');
+      const pad = (Math.max(1, ...allTopShapes(doc).map((x) => symbolReach(x.shape))) + 0.5) * (doc.refScale / 1000);
+      Object.assign(rect, { x: rect.x - pad, y: rect.y - pad, w: rect.w + 2 * pad, h: rect.h + 2 * pad });
+    }
+    await this.exportVector(rect, opts);
+  }
+
+  /** Una región del mundo a SVG en puntos, o a script de Illustrator, con una capa por capa del dibujo. */
+  async exportVector(rect, { format = 'svg', background = 'transparent', dpi = 300 } = {}) {
+    this.message('Generando SVG para Illustrator…', 0);
+    try {
+      const out = await this.layout.renderRegion(rect, { dpi, transparent: background !== 'white', illustrator: true });
+      const base = fileBase(this.history.doc.title);
+      if (format === 'jsx') {
+        const { illustratorJsx } = await import('./io/illustrator.js');
+        download(new Blob([illustratorJsx(out, { title: this.history.doc.title || 'Mapa' })], { type: 'application/octet-stream' }), `${base}_illustrator.jsx`, 'application/octet-stream');
+      } else download(out.svg, `${base}.svg`, 'image/svg+xml');
+      const { W, H } = out.geometry;
+      const small = out.pt.reduced < 1 ? ` Superaba el tamaño máximo de Illustrator: todo va reducido al ${(out.pt.reduced * 100).toLocaleString('es-CL', { maximumFractionDigits: 1 })} %, en la misma proporción.` : '';
+      this.message(`${format === 'jsx' ? 'Script de Illustrator' : 'SVG'} exportado: ${out.parts.length} capa(s), ${W.toFixed(0)} × ${H.toFixed(0)} mm de papel.${small}`, small ? 10000 : 6000);
+    } catch (err) {
+      this.message(`No se pudo exportar: ${err.message}`, 8000);
+    }
+  }
+
+  /** Lo exportado sale con el norte arriba: se endereza la vista y se espera a que se redibuje. */
+  async straightenView() {
+    if (!this.view.rot) return;
+    this.view.resetRotation();
+    this.renderer.request({ settled: true });
+    await new Promise((r) => setTimeout(r, 400));
+  }
+
   /**
    * Exportar imagen: PNG, JPG, TIFF o WebP, de la hoja del lienzo (Canvas), de todo lo dibujado o de la
    * vista, a 72–1200 dpi. El tamaño de papel sale de la escala de referencia (1 mm de papel = refScale/1000 m).
@@ -4006,16 +4086,8 @@ class App {
     const { IMAGE_DPIS, IMAGE_FORMATS, mmToPx, sizeProblem } = await import('./io/imageExport.js');
     const doc = this.history.doc;
     const canvasMode = this.mode !== 'gis';
-    const areas = {
-      ...(canvasMode ? { sheet: 'Hoja del lienzo' } : {}),
-      all: 'Todo lo dibujado (capas visibles)',
-      view: 'Lo que se ve ahora en pantalla',
-    };
-    const regionOf = (area) => {
-      if (area === 'sheet') return canvasRect(doc);
-      if (area === 'view') return { x: this.view.cx - (this.view.vw * this.view.mpp) / 2, y: this.view.cy - (this.view.vh * this.view.mpp) / 2, w: this.view.vw * this.view.mpp, h: this.view.vh * this.view.mpp };
-      return unionBBox(allTopShapes(doc).map((x) => shapeBBox(x.shape, this.editor.est())));
-    };
+    const areas = this.exportAreas();
+    const regionOf = (area) => this.exportRegion(area);
     const last = this.settings.imageExport || {};
     const v = await askForm({
       title: 'Exportar imagen',
@@ -4082,35 +4154,13 @@ class App {
     }
   }
 
+  /** Vista actual a PNG / JPG (tal como se ve) o SVG en puntos para Illustrator. */
   async exportView(kind) {
-    if (this.view.rot) {
-      // la imagen sale con el norte arriba: se endereza la vista y se espera a que se redibuje
-      this.view.resetRotation();
-      this.renderer.request({ settled: true });
-      await new Promise((r) => setTimeout(r, 400));
-    }
+    await this.straightenView();
     const w = Math.round(this.view.w);
     const hgt = Math.round(this.view.h);
     const stage = document.getElementById('stage');
-    if (kind === 'svg') {
-      const parts = [`<rect width="${w}" height="${hgt}" fill="#ffffff"/>`];
-      for (const el of stage.children) {
-        if (el.classList.contains('overlay-svg') || el.style.display === 'none') continue;
-        const blend = el.style.mixBlendMode && el.style.mixBlendMode !== 'normal' ? ` style="mix-blend-mode:${el.style.mixBlendMode}"` : '';
-        const op = el.style.opacity !== '' && el.style.opacity !== '1' ? ` opacity="${el.style.opacity}"` : '';
-        if (el.tagName.toLowerCase() === 'canvas') {
-          const url = el.toDataURL('image/png');
-          const r = el.getBoundingClientRect();
-          const vr = this.viewport.getBoundingClientRect();
-          parts.push(`<image x="${r.left - vr.left}" y="${r.top - vr.top}" width="${r.width}" height="${r.height}" href="${url}"${op}${blend}/>`);
-        } else {
-          parts.push(`<g${op}${blend}>${embedImageHrefs(el.innerHTML)}</g>`);
-        }
-      }
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}">${parts.join('')}</svg>`;
-      download(svg, 'vista.svg', 'image/svg+xml');
-      return;
-    }
+    if (kind === 'svg') return this.exportVector(this.exportRegion('view'), { dpi: Number(this.settings.vectorExport?.dpi) || 300 });
     const scale = 2;
     const out = document.createElement('canvas');
     out.width = w * scale;

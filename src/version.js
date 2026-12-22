@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v111';
+export const APP_VERSION = 'v112';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v112', 'SVG para Illustrator con las proporciones del dibujo: Exportar → «SVG de lo que se ve en pantalla» saca solo lo que está en el encuadre (o la hoja del lienzo, o todo, con «Illustrator o SVG: vista, hoja o todo»), una capa por capa. Sale en puntos y a tamaño real de papel, sin importar el zoom: 9 pt son 9 pt y 0,5 mm son 0,5 mm. Las puntas de flecha van como trazados, las imágenes con su proporción, y los textos con la fuente que se ve en pantalla. El SVG y el script .jsx de la lámina usan las mismas correcciones'],
   ['v111', 'Georreferenciar lo dibujado: Importar → «Georreferenciar capas dibujadas» (o el botón en cada capa o grupo) mueve capas vectoriales e imágenes de un dibujo de Illustrator, PDF o croquis a su lugar real con puntos de control (un toque en el dibujo y otro en el mapa base, o las coordenadas escritas), Helmert, afín, polinomial o thin-plate, con vista previa y residuos. Exportar: GeoPackage de una capa, un grupo o capas elegidas (uno o varios archivos, con .qlr opcional) y GeoTIFF georreferenciado de imágenes, relieves y de la vista o el dibujo completo. Arreglado: QGIS no aplicaba la simbología guardada en el GeoPackage (ahora la carga sola al agregar la capa)'],
   ['v110', 'Grupos de capas: al tocar el nombre del grupo aparece «Opacidad», un deslizador que cambia a la vez la opacidad de todas sus capas (se deshace con Ctrl+Z de una vez; también se arregló que Ctrl+Z tras mover la opacidad de una capa no volvía al valor de antes). Si las capas tenían opacidades distintas el valor dice «mixta» y al moverlo quedan todas iguales'],
   ['v109', 'Símbolos de perfil: nuevo «Halo símbolos» para rodear las medias flechas y los círculos ⊙ ⊗ con un borde claro que los hace legibles sobre fondos oscuros, con color, ancho (mm) y opacidad configurables. Va por debajo de la traza y de los símbolos, como el halo de líneas y puntos, y al activarlo toma los valores del halo de la línea si ya tiene uno'],

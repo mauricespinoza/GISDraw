@@ -23,8 +23,9 @@ import { renderLabels, labelText, hasLabelSource } from '../labels.js';
 import { classIndex, rendererLabel } from '../symbology.js';
 import { lonLatBBox } from '../raster/dem.js';
 import { paletteDef, paletteStops } from '../raster/hillshade.js';
-import { makeNode, makePath, makePoint, walkShapes } from '../vector.js';
+import { makeNode, makePath, makePoint, shapeBBox, walkShapes } from '../vector.js';
 import { xmlId } from '../io/illustrator.js';
+import { MAX_ARTBOARD_PT, PT_PER_MM, deviceFont, scaleMarkup } from '../io/aiSvg.js';
 
 /** mm de página que mide un píxel de pantalla (96 dpi): los mínimos de tamaño de style.js se miden en píxeles. */
 const PX_MM = 25.4 / 96;
@@ -375,6 +376,52 @@ export function frameExtent(L, g = pageGeometry(L)) {
   return { minX: L.center[0] - wM / 2, maxX: L.center[0] + wM / 2, minY: L.center[1] - hM / 2, maxY: L.center[1] + hM / 2 };
 }
 
+/** Lo que la simbología de una forma sobresale de su geometría, a lo más (mm de papel). */
+export function symbolReach(s) {
+  if (s.type === 'group') return Math.max(0, s.compound && s.halo ? s.haloWidth || 0 : 0, ...s.children.map(symbolReach));
+  const st = s.style || {};
+  const w = st.stroke && st.stroke !== 'none' ? st.strokeWidth || 0 : 0;
+  const on = (v) => v && v !== 'none';
+  let mm = w + (st.casing ? st.casingWidth || 0 : 0);
+  if (s.type === 'text') mm += s.halo ? s.haloWidth ?? 0.5 : 0;
+  if (on(st.markerStart) || on(st.markerEnd)) mm = Math.max(mm, 3.2 * w * (st.markerSize || 1));
+  if (st.wavy) mm += st.waveAmp ?? 0.7;
+  if (on(st.ornament)) mm = Math.max(mm, 4 * (st.ornamentSize || 1) + (st.ornamentGap ?? 0.8));
+  if (on(st.profileDip) || on(st.profileStrike)) mm = Math.max(mm, 8 * (st.profileSize || 1) + (st.profileGap ?? 0.6));
+  return mm;
+}
+
+/**
+ * Los objetos que caen (aunque sea en parte) en el marco, y si alguno queda
+ * cortado por su borde. Los grupos corrientes se podan por dentro. A la caja
+ * de cada forma se le suma lo que sobresale su simbología (mm de papel).
+ */
+function framedItems(items, ext, f, scale) {
+  const mmToM = (f * scale) / 1000;
+  const est = { mmToM, ptToM: 0.352778 * mmToM, mpp: ((25.4 / 96) * scale) / 1000 };
+  let crosses = false;
+  const keep = (list) => {
+    const out = [];
+    for (const s of list) {
+      const b = shapeBBox(s, est);
+      const m = symbolReach(s) * mmToM + (s.type === 'text' ? 0.35 * Math.max(b.w, b.h) : 0); // la caja del texto es estimada
+      const [x0, y0, x1, y1] = [b.x - m, b.y - m, b.x + b.w + m, b.y + b.h + m];
+      if (x1 <= ext.minX || x0 >= ext.maxX || y1 <= ext.minY || y0 >= ext.maxY) continue;
+      const inside = x0 >= ext.minX && x1 <= ext.maxX && y0 >= ext.minY && y1 <= ext.maxY;
+      // el halo de una forma compuesta sale de todas sus partes: esa se deja entera
+      if (!inside && s.type === 'group' && !s.clip && !s.compound) {
+        const children = keep(s.children);
+        if (children.length) out.push({ ...s, children });
+        continue;
+      }
+      if (!inside && s.visible !== false) crosses = true;
+      out.push(s);
+    }
+    return out;
+  };
+  return { items: keep(items), crosses };
+}
+
 /* --------------------------------------------------------------- lámina */
 
 /**
@@ -383,9 +430,12 @@ export function frameExtent(L, g = pageGeometry(L)) {
  * @param rasters [{ index, href, opacity, blend }] imágenes que cubren el marco
  *   exacto, con el índice de su capa (o de la primera del grupo compuesto)
  * @param attribution texto de fuentes
- * @param opts `transparent`: sin fondo blanco; `bare`: sin el borde negro del marco
+ * @param opts `transparent`: sin fondo blanco; `bare`: sin el borde negro del marco;
+ *   `illustrator`: SVG en PUNTOS para Illustrator (1 unidad = 1 pt, sin escalas de
+ *   por medio), solo con los objetos que caen en el marco y con máscara de recorte
+ *   únicamente en las capas que tienen algo cortado por el borde
  */
-export function composeLayout(doc, L, rasters = [], attribution = '', { transparent = false, bare = false } = {}) {
+export function composeLayout(doc, L, rasters = [], attribution = '', { transparent = false, bare = false, illustrator = false } = {}) {
   const g = pageGeometry(L);
   const ext = frameExtent(L, g);
   const k = 1000 / L.scale; // mm por metro
@@ -397,7 +447,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
   // Cada parte es una capa de la lámina (y una capa de Illustrator al exportar).
   const parts = [];
   // el contenido del mapa va recortado al marco, con un grupo `lv` que la vista previa desplaza al mover el mapa
-  const mapContent = (inner) => `<g clip-path="url(#frame)"><g class="lv">${inner}</g></g>`;
+  const mapContent = (inner, clip = true) => (!illustrator ? `<g clip-path="url(#frame)"><g class="lv">${inner}</g></g>` : !inner ? '' : clip ? `<g clip-path="url(#frame)">${inner}</g>` : inner);
   const off = (name) => L.offsets?.[name] || [0, 0];
   // un elemento del layout (movible y eliminable): lleva su desplazamiento propio
   // `box`: caja aproximada del elemento (mm de página) para su fondo opcional, que se mueve y escala con él
@@ -406,26 +456,27 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     parts.push({ name, el, svg: `<g class="eo" transform="${elementTransform(L, el)}">${box ? bgRect(L, el, box) : ''}${svg}</g>` });
   const part = (name, svg, extra = {}) => svg && parts.push({ name, svg, ...extra });
   const frameRect = `<rect x="${r2(g.fx)}" y="${r2(g.fy)}" width="${r2(g.fw)}" height="${r2(g.fh)}" fill="#ffffff"/>`;
-  if (!transparent) part('Fondo', `<rect width="${g.W}" height="${g.H}" fill="#fff"/>${frameRect}`, { locked: true });
+  if (!transparent) part('Fondo', `<rect width="${g.W}" height="${g.H}" fill="#fff"/>${bare ? '' : frameRect}`, { locked: true });
 
   // ---- contenido del mapa, capa por capa
   const vectors = [];
   doc.layers.forEach((l, i) => {
     if (!l.visible) return;
     if (l.kind === 'vector') {
-      const ctx = { P, mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: g.W, viewH: g.H, defs, uid: `L${i}_`, flatTol: 0.05, embedImages: true };
-      part(l.name, mapContent(l.items.map((sh) => shapeToSvg(sh, ctx)).join('')), { opacity: l.opacity, blend: l.blend, locked: l.locked, map: true });
+      const ctx = { P, mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: g.W, viewH: g.H, defs, uid: `L${i}_`, flatTol: 0.05, embedImages: true, ai: illustrator };
+      const { items, crosses } = illustrator ? framedItems(l.items, ext, f, L.scale) : { items: l.items, crosses: true };
+      part(l.name, mapContent(items.map((sh) => shapeToSvg(sh, ctx)).join(''), crosses), { opacity: l.opacity, blend: l.blend, locked: l.locked, map: true });
       vectors.push(l);
     } else {
       const r = rasters.find((x) => x.index === i);
       if (r) {
-        part(r.name || l.name, mapContent(`<image x="${r2(g.fx)}" y="${r2(g.fy)}" width="${r2(g.fw)}" height="${r2(g.fh)}" preserveAspectRatio="none" href="${r.href}"/>`), { opacity: r.opacity ?? 1, blend: r.blend, locked: l.locked, map: true });
+        part(r.name || l.name, mapContent(`<image x="${r2(g.fx)}" y="${r2(g.fy)}" width="${r2(g.fw)}" height="${r2(g.fh)}" preserveAspectRatio="none" href="${r.href}"/>`, false), { opacity: r.opacity ?? 1, blend: r.blend, locked: l.locked, map: true });
       }
     }
   });
-  const lctx = { P, mmToPx: f, ptToPx: 0.352778 * f, viewW: g.W, viewH: g.H, mpp: 1 / k, scale: L.scale, defs: [], uid: 'lbl_', minFont: 0.8 };
+  const lctx = { P, mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: g.W, viewH: g.H, mpp: 1 / k, scale: L.scale, defs: [], uid: 'lbl_', minFont: 0.8, ai: illustrator };
   const labels = renderLabels(vectors, lctx);
-  if (labels) part('Etiquetas', mapContent(labels), { map: true });
+  if (labels.includes('<text')) part('Etiquetas', mapContent(labels, !bare || lctx.crosses), { map: true });
 
   // ---- grillas
   part('Grilla y coordenadas', gridSvg(L, g, ext, P, defs, font));
@@ -459,7 +510,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
   const numBox = (cx, y) => ({ x: cx - 16, y: y - 3.1, w: 32, h: 4.2 });
   if (g.side) {
     if (L.legend) {
-      const lg = legendSvg(doc, vectors, L, sideX, g.fy, g.side, g.fy + g.fh - 52, font, f);
+      const lg = legendSvg(doc, vectors, L, sideX, g.fy, g.side, g.fy + g.fh - 52, font, f, illustrator);
       element('legend', 'Leyenda', lg.svg, { x: sideX, y: g.fy, w: g.side, h: lg.bottom - g.fy - 1.5 });
     }
     const blockY = g.fy + g.fh - 48;
@@ -487,7 +538,7 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
   }
 
   // ---- cuadros de texto del layout
-  const tctx = { P: (x, y) => [x, y], mmToPx: 1, ptToPx: 0.352778, pxUnit: PX_MM, viewW: g.W, viewH: g.H, defs, uid: 'lt_', flatTol: 0.05 };
+  const tctx = { P: (x, y) => [x, y], mmToPx: 1, ptToPx: 0.352778, pxUnit: PX_MM, viewW: g.W, viewH: g.H, defs, uid: 'lt_', flatTol: 0.05, ai: illustrator };
   for (const t of L.texts || []) {
     element(`text:${t.id}`, `Texto: ${String(t.text || '').split('\n')[0].slice(0, 28) || '(vacío)'}`, textToSvg(layoutTextShape(t), { ...tctx, uid: `lt${t.id}_` }));
   }
@@ -498,6 +549,24 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
   for (const p of parts) p.id = xmlId(p.name, used);
   const group = (p) =>
     `<g id="${p.id}" data-name="${esc(p.name)}"${p.el ? ` data-el="${p.el}"` : ''}${p.opacity != null && p.opacity < 1 ? ` opacity="${p.opacity}"` : ''}${p.blend && p.blend !== 'normal' ? ` style="mix-blend-mode:${p.blend}"` : ''}>${p.svg}</g>`;
+  if (illustrator) {
+    // una mesa de trabajo no pasa de 16383 pt: más grande, todo se achica en la misma proporción
+    const reduced = Math.min(1, MAX_ARTBOARD_PT / (Math.max(g.W, g.H) * PT_PER_MM));
+    const s = PT_PER_MM * reduced;
+    const W = +(g.W * s).toFixed(3);
+    const H = +(g.H * s).toFixed(3);
+    for (const p of parts) p.svg = scaleMarkup(p.svg, s, deviceFont);
+    const ptDefs = scaleMarkup(defs.join(''), s, deviceFont);
+    return {
+      svg: `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}pt" height="${H}pt" viewBox="0 0 ${W} ${H}"><defs>${ptDefs}</defs>${parts.map(group).join('')}</svg>`,
+      parts,
+      defs: ptDefs,
+      geometry: g,
+      pt: { W, H, reduced },
+      extent: ext,
+      symbolFactor: f,
+    };
+  }
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${g.W}mm" height="${g.H}mm" viewBox="0 0 ${g.W} ${g.H}"><defs>${defs.join('')}</defs>${parts.map(group).join('')}</svg>`,
     parts,
@@ -929,11 +998,11 @@ export function legendEntries(vectors) {
   return groups;
 }
 
-function legendSvg(doc, vectors, L, x, y, w, maxY, font, f = 1) {
+function legendSvg(doc, vectors, L, x, y, w, maxY, font, f = 1, ai = false) {
   const out = [`<text x="${r2(x)}" y="${r2(y + 4)}" font-family="${font}" font-size="3.6" font-weight="700">${esc(L.legendTitle || 'Leyenda')}</text>`];
   let yy = y + 9;
   // las muestras llevan el mismo factor que el mapa, para que se lean igual
-  const ctx = { P: (a, b) => [a, b], mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: 1000, viewH: 1000, defs: [], uid: 'leg_', flatTol: 0.05 };
+  const ctx = { P: (a, b) => [a, b], mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: 1000, viewH: 1000, defs: [], uid: 'leg_', flatTol: 0.05, ai };
   for (const grp of legendEntries(vectors)) {
     if (yy > maxY) break;
     out.push(`<text x="${r2(x)}" y="${r2(yy)}" font-family="${font}" font-size="2.6" font-weight="700" fill="#374151">${esc(grp.layer)}</text>`);

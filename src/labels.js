@@ -258,6 +258,16 @@ function slicePolyline(pts, from, to) {
   return out;
 }
 
+/** Polilínea corrida `d` perpendicularmente (positivo: hacia abajo si avanza a la derecha). */
+function offsetPolyline(pts, d) {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)];
+    const b = pts[Math.min(pts.length - 1, i + 1)];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [p[0] - ((b[1] - a[1]) / L) * d, p[1] + ((b[0] - a[0]) / L) * d];
+  });
+}
+
 /**
  * SVG de las etiquetas de todas las capas visibles.
  * @param layers capas vectoriales en orden de pintado (abajo→arriba)
@@ -267,6 +277,8 @@ export function renderLabels(layers, ctx) {
   const occ = new Occupancy();
   const out = [];
   const defs = [];
+  // los márgenes están pensados en píxeles de pantalla: en la lámina, en mm
+  const px = ctx.pxUnit ?? 1;
   let n = 0;
   // arriba gana: se recorren de la capa superior a la inferior
   for (let li = layers.length - 1; li >= 0; li--) {
@@ -278,7 +290,7 @@ export function renderLabels(layers, ctx) {
     // en pantalla, menos de 3 px no se lee; en el layout las unidades son mm
     if (fs < (ctx.minFont ?? 3)) continue;
     const haloW = cfg.halo ? 2 * cfg.haloWidth * ctx.mmToPx : 0;
-    const fontAttrs = `font-family="${esc(cfg.fontFamily)}" font-size="${r2(fs)}" font-weight="${cfg.fontWeight}"${cfg.italic ? ' font-style="italic"' : ''}`;
+    const fontAttrs = `font-family="${esc(cfg.fontFamily)}" font-size="${ctx.ai ? +fs.toFixed(6) : r2(fs)}" font-weight="${cfg.fontWeight}"${cfg.italic ? ' font-style="italic"' : ''}`;
     const fillPaint = `${fontAttrs} fill="${esc(cfg.color)}"`;
     // halo = texto aparte por debajo con trazo grueso; el de relleno lo tapa por
     // dentro y el halo solo se ve por fuera (no depende de paint-order, que el PDF ignora)
@@ -304,7 +316,7 @@ export function renderLabels(layers, ctx) {
     for (const { s, text } of cands) {
       const tw = measureText(text, fs, cfg.fontFamily, cfg.fontWeight, cfg.italic);
       const th = fs * 1.15;
-      const pad = haloW / 2 + 1;
+      const pad = haloW / 2 + px;
 
       if (s.type === 'point' || s.type === 'text') {
         const [x, y] = ctx.P(s.x, s.y);
@@ -315,7 +327,7 @@ export function renderLabels(layers, ctx) {
         if (offscreen(box, ctx)) continue;
         if (cfg.avoidOverlap && occ.hits(box)) continue;
         occ.add(box);
-        out.push(bg(cfg, box) + T(`x="${r2(tx)}" y="${r2(ty)}"`, esc(text)));
+        out.push(bg(cfg, box, px) + T(`x="${r2(tx)}" y="${r2(ty)}"`, esc(text)));
         continue;
       }
 
@@ -325,13 +337,13 @@ export function renderLabels(layers, ctx) {
 
       if (s.closed && cfg.placement !== 'curved') {
         const scrRings = rings.map((r) => r.scr);
-        const pl = polylabel(scrRings, 1.5);
+        const pl = polylabel(scrRings, 1.5 * px);
         if (pl.d < Math.min(tw, th) * 0.2 && cfg.avoidOverlap) continue; // polígono muy chico a esta escala
         const box = { x0: pl.x - tw / 2 - pad, y0: pl.y - th / 2 - pad, x1: pl.x + tw / 2 + pad, y1: pl.y + th / 2 + pad };
         if (offscreen(box, ctx)) continue;
         if (cfg.avoidOverlap && occ.hits(box)) continue;
         occ.add(box);
-        out.push(bg(cfg, box) + T(`x="${r2(pl.x)}" y="${r2(pl.y + fs * 0.35)}" text-anchor="middle"`, esc(text)));
+        out.push(bg(cfg, box, px) + T(`x="${r2(pl.x)}" y="${r2(pl.y + fs * 0.35)}" text-anchor="middle"`, esc(text)));
         continue;
       }
 
@@ -375,6 +387,14 @@ export function renderLabels(layers, ctx) {
         const pid = `${ctx.uid}lp${n++}`;
         // desplazada sobre la línea (offset) para no tapar el trazo
         const dy = -(cfg.offset * ctx.mmToPx);
+        if (ctx.ai) {
+          // Illustrator no sigue `dy` ni el ancla central en un texto sobre trazado: se corre el trazado
+          // y el texto parte donde corresponde
+          const path = offsetPolyline(piece, dy);
+          defs.push(`<path id="${pid}" d="M${path.map((p) => `${r2(p[0])} ${r2(p[1])}`).join('L')}"/>`);
+          out.push(T('', `<textPath href="#${pid}" startOffset="${r2(Math.max(0, (polylineLength(path) - tw) / 2))}">${esc(text)}</textPath>`));
+          continue;
+        }
         defs.push(`<path id="${pid}" d="M${piece.map((p) => `${r2(p[0])} ${r2(p[1])}`).join('L')}"/>`);
         out.push(
           T(`dy="${r2(dy)}"`, `<textPath href="#${pid}" startOffset="50%" text-anchor="middle">${esc(text)}</textPath>`),
@@ -397,7 +417,7 @@ function anchorOf(s, ctx) {
   const rings = flattenShape(s, ctx.mpp * 0.5).map((r) => r.pts.map(([x, y]) => ctx.P(x, y)));
   if (!rings.length || rings[0].length < 2) return null;
   if (s.closed) {
-    const pl = polylabel(rings, 1.5);
+    const pl = polylabel(rings, 1.5 * (ctx.pxUnit ?? 1));
     return { x: pl.x, y: pl.y, r: 0 };
   }
   const pts = rings[0];
@@ -467,7 +487,10 @@ function geochronLayer(layer, cfg, ctx, occ, out, { fs, fontAttrs, haloPaint }) 
     if (!a) continue;
     const tw = measureText(text, fs, cfg.fontFamily, cfg.fontWeight, cfg.italic);
     const box = geochronBox(a, tw, fs, cfg, s.id, ctx.mmToPx);
-    if (offscreen(box, ctx) && offscreen({ x0: a.x, y0: a.y, x1: a.x, y1: a.y }, ctx)) continue;
+    const boxOff = offscreen(box, ctx);
+    const anchorOff = offscreen({ x0: a.x, y0: a.y, x1: a.x, y1: a.y }, ctx);
+    if (boxOff && anchorOff) continue;
+    if (boxOff || anchorOff) ctx.crosses = true;
     if (!box.manual && cfg.avoidOverlap && occ.hits(box)) continue;
     occ.add(box);
     const col = (cfg.colorFromSymbol && symbolColor(s)) || cfg.color;
@@ -494,12 +517,15 @@ function geochronLayer(layer, cfg, ctx, occ, out, { fs, fontAttrs, haloPaint }) 
 }
 
 function offscreen(b, ctx) {
-  return b.x1 < 0 || b.y1 < 0 || b.x0 > ctx.viewW || b.y0 > ctx.viewH;
+  const off = b.x1 < 0 || b.y1 < 0 || b.x0 > ctx.viewW || b.y0 > ctx.viewH;
+  // `crosses`: alguna etiqueta queda cortada por el borde (hay que recortar la capa)
+  if (!off && (b.x0 < 0 || b.y0 < 0 || b.x1 > ctx.viewW || b.y1 > ctx.viewH)) ctx.crosses = true;
+  return off;
 }
 
-function bg(cfg, box) {
+function bg(cfg, box, px = 1) {
   if (!cfg.background) return '';
-  return `<rect x="${r2(box.x0)}" y="${r2(box.y0)}" width="${r2(box.x1 - box.x0)}" height="${r2(box.y1 - box.y0)}" rx="2" fill="${esc(
+  return `<rect x="${r2(box.x0)}" y="${r2(box.y0)}" width="${r2(box.x1 - box.x0)}" height="${r2(box.y1 - box.y0)}" rx="${r2(2 * px)}" fill="${esc(
     cfg.backgroundColor,
   )}" fill-opacity="0.85"/>`;
 }

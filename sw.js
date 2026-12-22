@@ -9,7 +9,7 @@
  * - Teselas (TILES): mapas base y DEM Terrarium ya vistos, con tope.
  */
 
-const VERSION = 'v111';
+const VERSION = 'v112';
 const PRECACHE = `gisdrawer-shell-${VERSION}`;
 const TILES = 'gisdrawer-tiles';
 const TILE_LIMIT = 5000;
@@ -37,6 +37,7 @@ const SHELL = [
   './src/io/illustrator.js',
   './src/io/imageExport.js',
   './src/io/svgImport.js',
+  './src/io/aiSvg.js',
   './src/io/clipFormats.js',
   './src/io/features.js',
   './src/io/geojson.js',
