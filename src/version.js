@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v113';
+export const APP_VERSION = 'v114';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v114', 'Menú Exportar ordenado, una entrada por tipo de archivo: Illustrator / SVG (sin cambios), lámina e imagen, y QGIS / SIG. Los formatos de la lámina (PDF, SVG, Illustrator, PNG, JPG) se eligen en el panel Layout, que se abre en su sección Exportar; el PNG o JPG de la vista está en «Imagen…» → «Lo que se ve ahora en pantalla» → «Tal como se ve», ahora también en TIFF, WebP y con fondo transparente; el .qlr es una casilla de «GeoPackage…» y el GeoJSON pregunta WGS84 o UTM 19S. El destino (dispositivo o Google Drive) se cambia en ⚙ Opciones'],
   ['v113', 'Volver a abrir un SVG exportado: el SVG de la vista, la hoja o todo lleva dentro las capas originales y al importarlo vuelve idéntico, en el mismo encuadre (textos, justificado, halos, tramas, etiquetas, recortes). Si antes lo editó otro programa se lee lo dibujado, ahora con la fuente correcta, los espacios de los textos justificados, el halo en un solo texto y los rótulos sobre líneas. Para Illustrator, el tamaño va en sus mismas unidades y cada fuente con su nombre PostScript (Helvetica sale como Arial, de iguales anchos)'],
   ['v112', 'SVG para Illustrator con las proporciones del dibujo: Exportar → «SVG de lo que se ve en pantalla» saca solo lo que está en el encuadre (o la hoja del lienzo, o todo, con «Illustrator o SVG: vista, hoja o todo»), una capa por capa. Sale en puntos y a tamaño real de papel, sin importar el zoom: 9 pt son 9 pt y 0,5 mm son 0,5 mm. Las puntas de flecha van como trazados, las imágenes con su proporción, y los textos con la fuente que se ve en pantalla. El SVG y el script .jsx de la lámina usan las mismas correcciones'],
   ['v111', 'Georreferenciar lo dibujado: Importar → «Georreferenciar capas dibujadas» (o el botón en cada capa o grupo) mueve capas vectoriales e imágenes de un dibujo de Illustrator, PDF o croquis a su lugar real con puntos de control (un toque en el dibujo y otro en el mapa base, o las coordenadas escritas), Helmert, afín, polinomial o thin-plate, con vista previa y residuos. Exportar: GeoPackage de una capa, un grupo o capas elegidas (uno o varios archivos, con .qlr opcional) y GeoTIFF georreferenciado de imágenes, relieves y de la vista o el dibujo completo. Arreglado: QGIS no aplicaba la simbología guardada en el GeoPackage (ahora la carga sola al agregar la capa)'],

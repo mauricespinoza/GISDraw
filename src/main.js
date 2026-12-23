@@ -1174,36 +1174,33 @@ class App {
     ].filter(Boolean);
   }
 
-  /** Exportar: lámina del layout, vista y formatos GIS. */
+  /**
+   * Exportar: una entrada por tipo de archivo; lo que cambia (área, formato,
+   * resolución, capas) se elige en su diálogo. El destino (dispositivo o
+   * Drive) está en ⚙ Opciones.
+   */
   exportMenuItems() {
     const item = (label, f) => this.menuItem(label, f);
     const gis = this.mode === 'gis';
-    const lay = (kind) => () => this.layout.exportAs(kind).catch((e) => this.message(e.message, 6000));
     return [
-      h('div', { class: 'mh' }, 'Lámina del layout'),
-      item('Layout de impresión (PDF / SVG / PNG / JPG)…', () => this.showPanel('layout')),
-      item('PDF de la lámina', lay('pdf')),
-      item('Illustrator con capas (.jsx)', lay('jsx')),
-      item('SVG de la lámina con capas (Illustrator, Inkscape)', lay('svg')),
-      item('JPG de la lámina (fondo blanco)', lay('jpg')),
       h('div', { class: 'mh' }, 'Illustrator / SVG'),
-      item('SVG de lo que se ve en pantalla (Illustrator, por capas)', () => this.exportView('svg')),
+      item('SVG de lo que se ve en pantalla (Illustrator, por capas)', () => this.exportView()),
       item('Illustrator o SVG: vista, hoja o todo, con opciones…', () => this.exportVectorDialog()),
-      h('div', { class: 'mh' }, 'Imagen'),
-      item('Imagen (PNG, JPG, TIFF, WebP) con dpi a elección…', () => this.exportImageDialog()),
-      item('PNG de la vista (tal como se ve)', () => this.exportView('png')),
-      item('JPG de la vista (tal como se ve, fondo blanco)', () => this.exportView('jpg')),
-      gis && h('div', { class: 'mh' }, 'GIS'),
-      gis && item('GeoPackage (todas las capas, con estilo QGIS)', () => this.exportGpkg()),
-      gis && item('GeoPackage de una capa, un grupo o capas elegidas…', () => this.exportGpkgDialog()),
-      gis && item('GeoTIFF georreferenciado de una imagen o relieve…', () => this.exportGeoTIFFDialog()),
-      gis && item('Simbología QGIS (.qlr) + GeoPackage', () => this.exportQLR()),
+      h('div', { class: 'mh' }, 'Lámina e imagen'),
+      item('Lámina del layout (PDF, SVG, Illustrator, PNG, JPG)…', () => this.showLayoutExport()),
+      item('Imagen (PNG, JPG, TIFF, WebP): vista, hoja o todo…', () => this.exportImageDialog()),
+      gis && h('div', { class: 'mh' }, 'QGIS / SIG'),
+      gis && item('GeoPackage con estilo QGIS (todo, grupo o capas; .qlr)…', () => this.exportGpkgDialog()),
+      gis && item('GeoJSON de la capa activa (WGS84 o UTM 19S)…', () => this.exportGeoJSONDialog()),
       gis && item('Estilo QGIS (.qml) de la capa activa', () => this.exportQML()),
-      gis && item('GeoJSON de la capa activa (WGS84)', () => this.exportGeoJSON(true)),
-      gis && item('GeoJSON de la capa activa (UTM 19S)', () => this.exportGeoJSON(false)),
-      h('div', { class: 'mh' }, 'Destino'),
-      item(`Exportar a: ${EXPORT_TARGETS[this.settings.exportTarget] || EXPORT_TARGETS.device} → cambiar`, () => this.cycleExportTarget()),
+      gis && item('GeoTIFF georreferenciado de una imagen o relieve…', () => this.exportGeoTIFFDialog()),
     ].filter(Boolean);
+  }
+
+  /** Panel Layout, en su sección Exportar (todos los formatos de la lámina). */
+  showLayoutExport() {
+    this.showPanel('layout');
+    requestAnimationFrame(() => document.getElementById('layout-export')?.scrollIntoView({ block: 'start' }));
   }
 
   /** Engranaje: opciones del programa, vista y ayuda. */
@@ -3898,7 +3895,7 @@ class App {
         tables += n;
       }
     }
-    if (files) this.message(`${files} GeoPackage(s) exportado(s), ${tables} tabla(s) con su simbología para QGIS (EPSG:32719)${v.qlr ? ', cada uno con su .qlr' : ''}`, 7000);
+    if (files) this.message(`${files} GeoPackage(s) exportado(s), ${tables} tabla(s) con su simbología para QGIS (EPSG:32719)${v.qlr ? '. Deja cada .qlr en la misma carpeta que su .gpkg y arrástralo a QGIS' : ''}`, v.qlr ? 9000 : 7000);
   }
 
   /** Capas y objetos raster que se pueden exportar a GeoTIFF. */
@@ -4022,25 +4019,6 @@ class App {
     startVectorGeoref(this);
   }
 
-  /**
-   * Simbología para QGIS: un .qlr (definición de capas con su estilo y
-   * etiquetas) y el GeoPackage al que apunta, con el mismo nombre. Dejando
-   * ambos en la misma carpeta, arrastrar el .qlr a QGIS carga todo con el
-   * aspecto del dibujo.
-   */
-  async exportQLR() {
-    this.message('Generando simbología QGIS…', 0);
-    const { exportGeoPackage } = await import('./io/gpkg.js');
-    const { buildQLR } = await import('./io/qml.js');
-    const base = fileBase(this.history.doc.title);
-    const manifest = [];
-    const bytes = await exportGeoPackage(this.history.doc, { manifest });
-    download(new Blob([bytes], { type: 'application/geopackage+sqlite3' }), `${base}.gpkg`);
-    const qlr = buildQLR(manifest, { gpkgName: `${base}.gpkg`, title: this.history.doc.title || 'GISDrawer' });
-    setTimeout(() => download(qlr, `${base}.qlr`, 'application/xml'), 400);
-    this.message(`Simbología exportada: ${base}.qlr + ${base}.gpkg (${manifest.length} capa(s)). Déjalos en la misma carpeta y arrastra el .qlr a QGIS.`, 8000);
-  }
-
   /** Estilo .qml de la capa activa (para «Cargar estilo» en QGIS sobre una capa existente). */
   async exportQML() {
     const layer = findLayer(this.history.doc, this.history.doc.activeLayerId);
@@ -4053,6 +4031,20 @@ class App {
       download(buildCategorizedQML(t.styles, t.kind, t.labelCfg, t.labels), `${t.table}.qml`, 'application/xml');
     }
     this.message(manifest.length > 1 ? `${manifest.length} estilos .qml (uno por tipo de geometría). Se aplican sobre el campo gd_style.` : 'Estilo .qml exportado (categorizado por el campo gd_style)', 6000);
+  }
+
+  async exportGeoJSONDialog() {
+    const layer = findLayer(this.history.doc, this.history.doc.activeLayerId);
+    if (!layer || layer.kind !== 'vector') return this.message('Elige una capa vectorial activa');
+    const v = await askChoice({
+      title: `Exportar GeoJSON: ${layer.name}`,
+      hint: 'Elige el sistema de coordenadas.',
+      items: [
+        { value: 'wgs84', label: 'WGS84 (longitud y latitud)', hint: 'El estándar de GeoJSON: visores web y cualquier SIG' },
+        { value: 'utm', label: 'UTM 19S (EPSG:32719)', hint: 'Coordenadas en metros, las mismas del dibujo' },
+      ],
+    });
+    if (v) return this.exportGeoJSON(v === 'wgs84');
   }
 
   async exportGeoJSON(wgs84) {
@@ -4154,6 +4146,7 @@ class App {
   /**
    * Exportar imagen: PNG, JPG, TIFF o WebP, de la hoja del lienzo (Canvas), de todo lo dibujado o de la
    * vista, a 72–1200 dpi. El tamaño de papel sale de la escala de referencia (1 mm de papel = refScale/1000 m).
+   * La vista también sale tal como se ve (`screen`): los píxeles de la pantalla al doble, a cualquier zoom.
    */
   async exportImageDialog() {
     const { IMAGE_DPIS, IMAGE_FORMATS, mmToPx, sizeProblem } = await import('./io/imageExport.js');
@@ -4162,13 +4155,18 @@ class App {
     const areas = this.exportAreas();
     const regionOf = (area) => this.exportRegion(area);
     const last = this.settings.imageExport || {};
+    const dpis = Object.fromEntries(IMAGE_DPIS.map((d) => [d, `${d} dpi${d === 72 ? ' (pantalla)' : d === 300 ? ' (impresión)' : d >= 1200 ? ' (muy pesado)' : ''}`]));
+    // las claves numéricas de un objeto van siempre primero: «d300» conserva el orden
+    const viewDpis = { screen: 'Tal como se ve (pantalla × 2)', ...Object.fromEntries(Object.entries(dpis).map(([d, l]) => [`d${d}`, l])) };
+    const dpiOf = (x) => (x.area !== 'view' ? Number(x.dpi) : x.viewDpi === 'screen' ? 'screen' : Number(x.viewDpi.slice(1)));
     const v = await askForm({
       title: 'Exportar imagen',
       hint: `El tamaño en papel sale de la escala de referencia 1:${doc.refScale.toLocaleString('es-CL')}. Más dpi, más píxeles: 300 dpi para imprimir, 72–96 para pantalla.`,
       fields: [
         { key: 'area', label: 'Qué exportar', type: 'select', options: areas, value: areas[last.area] ? last.area : canvasMode ? 'sheet' : 'all' },
         { key: 'format', label: 'Formato', type: 'select', options: Object.fromEntries(Object.entries(IMAGE_FORMATS).filter(([, f]) => !f.geo || !canvasMode).map(([k, f]) => [k, f.label])), value: IMAGE_FORMATS[last.format] && !(IMAGE_FORMATS[last.format].geo && canvasMode) ? last.format : 'png' },
-        { key: 'dpi', label: 'Resolución', type: 'select', options: Object.fromEntries(IMAGE_DPIS.map((d) => [d, `${d} dpi${d === 72 ? ' (pantalla)' : d === 300 ? ' (impresión)' : d >= 1200 ? ' (muy pesado)' : ''}`])), value: last.dpi || 300 },
+        { key: 'dpi', label: 'Resolución', type: 'select', options: dpis, value: last.dpi || 300, when: (x) => x.area !== 'view' },
+        { key: 'viewDpi', label: 'Resolución', type: 'select', options: viewDpis, value: viewDpis[last.viewDpi] ? last.viewDpi : 'screen', when: (x) => x.area === 'view' },
         { key: 'quality', label: 'Calidad', type: 'number', min: 10, max: 100, step: 1, unit: '%', value: last.quality || 92, when: (x) => IMAGE_FORMATS[x.format].quality },
         { key: 'background', label: 'Fondo', type: 'select', options: { white: 'Blanco', transparent: 'Transparente' }, value: last.background || 'white', when: (x) => IMAGE_FORMATS[x.format].alpha },
       ],
@@ -4176,27 +4174,39 @@ class App {
       validate: (x) => {
         const r = regionOf(x.area);
         if (!r || !(r.w > 0) || !(r.h > 0)) return 'No hay nada que exportar en esa área (¿hay objetos en capas visibles?)';
-        return sizeProblem(mmToPx((r.w * 1000) / doc.refScale, Number(x.dpi)), mmToPx((r.h * 1000) / doc.refScale, Number(x.dpi)));
+        const dpi = dpiOf(x);
+        if (dpi === 'screen') return '';
+        return sizeProblem(mmToPx((r.w * 1000) / doc.refScale, dpi), mmToPx((r.h * 1000) / doc.refScale, dpi));
       },
     });
     if (!v) return;
-    this.saveSettings({ imageExport: { area: v.area, format: v.format, dpi: Number(v.dpi), quality: v.quality, background: v.background } });
-    await this.exportImage(regionOf(v.area), { ...v, dpi: Number(v.dpi) });
+    this.saveSettings({ imageExport: { area: v.area, format: v.format, dpi: Number(v.dpi), viewDpi: v.viewDpi, quality: v.quality, background: v.background } });
+    if (v.area === 'view') await this.straightenView();
+    await this.exportImage(regionOf(v.area), { ...v, dpi: dpiOf(v) });
   }
 
-  async exportImage(rect, { format, dpi, quality = 92, background = 'white' }) {
+  /** `dpi` numérico: la región compuesta en papel. `dpi: 'screen'`: la vista tal como se ve. */
+  async exportImage(rect, { format, dpi: res, quality = 92, background = 'white' }) {
     const { IMAGE_FORMATS, buildTiff, jpegWithDpi, mmToPx, paintFrame, pngWithDpi, rasterizeSvg } = await import('./io/imageExport.js');
     const fmt = IMAGE_FORMATS[format];
     const transparent = fmt.alpha && background === 'transparent';
-    this.message(`Generando imagen ${format.toUpperCase()} a ${dpi} dpi: relieve y capas raster…`, 0);
+    const screen = res === 'screen';
+    const dpi = screen ? 192 : res; // 2 × los 96 px por pulgada de la pantalla
+    this.message(screen ? `Generando imagen ${format.toUpperCase()} de la vista…` : `Generando imagen ${format.toUpperCase()} a ${dpi} dpi: relieve y capas raster…`, 0);
     try {
       await paintFrame();
-      const { svg, geometry } = await this.layout.renderRegion(rect, { dpi, transparent });
-      const wPx = mmToPx(geometry.W, dpi);
-      const hPx = mmToPx(geometry.H, dpi);
-      this.message(`Generando imagen ${format.toUpperCase()}: dibujando ${wPx.toLocaleString('es-CL')} × ${hPx.toLocaleString('es-CL')} px…`, 0);
-      await paintFrame();
-      const canvas = await rasterizeSvg(svg, wPx, hPx, { background: transparent ? null : '#ffffff', willReadFrequently: format === 'tiff' || format === 'geotiff' });
+      let canvas;
+      if (screen) canvas = await this.viewCanvas({ transparent });
+      else {
+        const { svg, geometry } = await this.layout.renderRegion(rect, { dpi, transparent });
+        const w = mmToPx(geometry.W, dpi);
+        const hgt = mmToPx(geometry.H, dpi);
+        this.message(`Generando imagen ${format.toUpperCase()}: dibujando ${w.toLocaleString('es-CL')} × ${hgt.toLocaleString('es-CL')} px…`, 0);
+        await paintFrame();
+        canvas = await rasterizeSvg(svg, w, hgt, { background: transparent ? null : '#ffffff', willReadFrequently: format === 'tiff' || format === 'geotiff' });
+      }
+      const wPx = canvas.width;
+      const hPx = canvas.height;
       const ctx = canvas.getContext('2d');
       let blob;
       if (format === 'geotiff') {
@@ -4220,27 +4230,33 @@ class App {
           .replace(/[\u0300-\u036f]/g, '')
           .replace(/[^\w-]+/g, '_')
           .replace(/^_+|_+$/g, '') || 'mapa';
-      download(blob, `${base}_${dpi}dpi${fmt.geo ? '_utm19s' : ''}.${fmt.ext}`, fmt.mime);
-      this.message(`${fmt.geo ? 'GeoTIFF (EPSG:32719)' : `Imagen ${format.toUpperCase()}`} exportad${fmt.geo ? 'o' : 'a'}: ${wPx.toLocaleString('es-CL')} × ${hPx.toLocaleString('es-CL')} px a ${dpi} dpi (${(blob.size / 1e6).toFixed(1)} MB)`, 7000);
+      download(blob, `${base}_${screen ? 'vista' : `${dpi}dpi`}${fmt.geo ? '_utm19s' : ''}.${fmt.ext}`, fmt.mime);
+      this.message(`${fmt.geo ? 'GeoTIFF (EPSG:32719)' : `Imagen ${format.toUpperCase()}`} exportad${fmt.geo ? 'o' : 'a'}: ${wPx.toLocaleString('es-CL')} × ${hPx.toLocaleString('es-CL')} px${screen ? ', tal como se ve' : ` a ${dpi} dpi`} (${(blob.size / 1e6).toFixed(1)} MB)`, 7000);
     } catch (err) {
       this.message(`No se pudo exportar la imagen: ${err.message}`, 8000);
     }
   }
 
-  /** Vista actual a PNG / JPG (tal como se ve) o SVG en puntos para Illustrator. */
-  async exportView(kind) {
+  /** Un toque: lo que se ve en pantalla a SVG en puntos para Illustrator. */
+  async exportView() {
     await this.straightenView();
+    return this.exportVector(this.exportRegion('view'), { dpi: Number(this.settings.vectorExport?.dpi) || 300 });
+  }
+
+  /** La vista tal como se ve (los lienzos y el SVG de la pantalla, sin guías ni selección) en un canvas al doble. */
+  async viewCanvas({ transparent = false } = {}) {
     const w = Math.round(this.view.w);
     const hgt = Math.round(this.view.h);
     const stage = document.getElementById('stage');
-    if (kind === 'svg') return this.exportVector(this.exportRegion('view'), { dpi: Number(this.settings.vectorExport?.dpi) || 300 });
     const scale = 2;
     const out = document.createElement('canvas');
     out.width = w * scale;
     out.height = hgt * scale;
     const ctx = out.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, out.width, out.height);
+    if (!transparent) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, out.width, out.height);
+    }
     const vr = this.viewport.getBoundingClientRect();
     for (const el of stage.children) {
       if (el.classList.contains('overlay-svg') || el.style.display === 'none') continue;
@@ -4257,13 +4273,7 @@ class App {
         ctx.drawImage(img, 0, 0, out.width, out.height);
       }
     }
-    if (kind === 'jpg') {
-      // el lienzo ya lleva fondo blanco: el JPG no tiene transparencia
-      const q = Math.max(10, Math.min(100, Number(this.settings.imageExport?.quality) || 92));
-      out.toBlob((b) => download(b, 'vista.jpg', 'image/jpeg'), 'image/jpeg', q / 100);
-      return;
-    }
-    out.toBlob((b) => download(b, 'vista.png'), 'image/png');
+    return out;
   }
 }
 
