@@ -18,6 +18,13 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+/**
+ * Celular: pantalla táctil angosta (vertical) o baja (horizontal). Es la misma
+ * condición que usa styles.css; una tableta o una ventana angosta de escritorio no entran.
+ */
+export const phoneQuery = globalThis.matchMedia?.('(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)') || null;
+export const isPhone = () => !!phoneQuery?.matches;
+
 export const sec = (title, ...children) => h('div', { class: 'sec' }, title ? h('h3', {}, title) : null, ...children);
 
 export const row = (label, ...children) => h('div', { class: 'row' }, h('label', {}, label), ...children);

@@ -48,6 +48,7 @@ import {
   shapeBBox,
   simplify,
   splitNodes,
+  stretchFactors,
   translateShape,
   unionBBox,
   walkShapes,
@@ -134,6 +135,7 @@ export class Editor {
     this.drag = null;
     this.spaceDown = false;
     this.clipboard = [];
+    this.touchHandles = false; // celular: asas grandes y separadas, para el dedo
     this.snapDirty = true;
     this.lastTap = null;
     this.bind();
@@ -1072,10 +1074,12 @@ export class Editor {
         return;
       }
       case 'iscale': {
-        // escalar la imagen con su esquina superior izquierda fija
+        // esquinas: conserva la proporción; lados: estira solo ese eje
         const [x0, y0, x1, y1] = d.b0;
-        const k = Math.max(0.02, Math.min(100, Math.max((wp[0] - x0) / (x1 - x0), (y1 - wp[1]) / (y1 - y0))));
-        this.history.preview(this.withBounds(d.base, d.id, [x0, y1 - (y1 - y0) * k, x0 + (x1 - x0) * k, y1]));
+        const { anchor: c, sx, sy } = stretchFactors({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, d.handle, [wp[0] + d.off[0], wp[1] + d.off[1]], { center: e.altKey, uniform: shift });
+        const kx = Math.max(0.01, sx); // una capa de imagen no se da vuelta
+        const ky = Math.max(0.01, sy);
+        this.history.preview(this.withBounds(d.base, d.id, [c.x + (x0 - c.x) * kx, c.y + (y0 - c.y) * ky, c.x + (x1 - c.x) * kx, c.y + (y1 - c.y) * ky]));
         return;
       }
       case 'tscale': {
@@ -1085,7 +1089,7 @@ export class Editor {
         const opp = [2 * f.center[0] - hp[0], 2 * f.center[1] - hp[1]];
         const vx = hp[0] - opp[0];
         const vy = hp[1] - opp[1];
-        const k = Math.max(0.05, Math.min(60, ((sp[0] - opp[0]) * vx + (sp[1] - opp[1]) * vy) / (vx * vx + vy * vy || 1)));
+        const k = Math.max(0.05, Math.min(60, ((sp[0] + d.off[0] - opp[0]) * vx + (sp[1] + d.off[1] - opp[1]) * vy) / (vx * vx + vy * vy || 1)));
         const [ox, oy] = this.view.toWorld(opp[0], opp[1]);
         this.history.preview(replaceShapes(d.base, new Map([[d.shape.id, scaleSizes(scaleShape(d.shape, { x: ox, y: oy }, k, k), k)]])));
         return;
@@ -1111,24 +1115,9 @@ export class Editor {
       }
       case 'scale': {
         const { box, handle } = d;
-        const ax = handle.includes('w') ? box.x + box.w : handle.includes('e') ? box.x : box.x + box.w / 2;
-        // 'n' es arriba en pantalla = máximo y
-        const ay = handle.includes('n') ? box.y : handle.includes('s') ? box.y + box.h : box.y + box.h / 2;
-        const anchor = e.altKey ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : { x: ax, y: ay };
-        const fx = handle.includes('w') ? box.x : box.x + box.w;
-        const fy = handle.includes('n') ? box.y + box.h : box.y;
-        let sx = handle.includes('e') || handle.includes('w') ? (wp[0] - anchor.x) / (fx - anchor.x || 1) : 1;
-        let sy = handle.includes('n') || handle.includes('s') ? (wp[1] - anchor.y) / (fy - anchor.y || 1) : 1;
-        if (shift || d.shapes.some((s) => s.type === 'text')) {
-          // proporcional: en esquinas manda el eje que más cambió; en bordes, ese eje
-          let k;
-          if (handle.length === 2) k = Math.max(Math.abs(sx), Math.abs(sy));
-          else k = Math.abs('ew'.includes(handle) ? sx : sy);
-          sx = Math.sign(sx || 1) * k;
-          sy = Math.sign(sy || 1) * k;
-        }
-        sx = Number.isFinite(sx) && Math.abs(sx) > 0.001 ? sx : 0.001;
-        sy = Number.isFinite(sy) && Math.abs(sy) > 0.001 ? sy : 0.001;
+        // un texto no se deforma: con él en la selección, los lados también escalan parejo
+        const uniform = shift || d.shapes.some((s) => s.type === 'text');
+        const { anchor, sx, sy } = stretchFactors(box, handle, [wp[0] + d.off[0], wp[1] + d.off[1]], { center: e.altKey, uniform });
         const kk = Math.sqrt(Math.abs(sx * sy));
         const map = new Map(d.shapes.map((s) => [s.id, scaleSizes(scaleShape(s, anchor, sx, sy), kk)]));
         this.history.preview(replaceShapes(d.base, map));
@@ -1366,27 +1355,49 @@ export class Editor {
     const n = mid(nw, ne);
     const up = [nw[0] - sw[0], nw[1] - sw[1]];
     const len = Math.hypot(up[0], up[1]) || 1;
-    const pos = { nw, ne, se, sw, n, e: mid(ne, se), s: mid(se, sw), w: mid(sw, nw), rotate: [n[0] + (up[0] / len) * 26, n[1] + (up[1] / len) * 26] };
-    return { m, ax, ay, fs, u, corners, center, rot, pos };
+    const pos = { nw, ne, se, sw, n, e: mid(ne, se), s: mid(se, sw), w: mid(sw, nw), rotate: [n[0] + (up[0] / len) * this.handleSize().rotate, n[1] + (up[1] / len) * this.handleSize().rotate] };
+    // dónde se dibujan y se tocan las asas: en celular, separadas si el texto es chico
+    const hpos = this.touchHandles ? spreadHandles(pos, center) : pos;
+    return { m, ax, ay, fs, u, corners, center, rot, pos, hpos };
+  }
+
+  /** Medidas de las asas de selección (px): más grandes en celular, para el dedo. */
+  handleSize() {
+    return this.touchHandles ? { size: 16, hit: 22, rotate: 38, r: 10 } : { size: 10, hit: 12, rotate: 26, r: 6 };
+  }
+
+  /** Asas de una caja recta de pantalla, con la de giro sobre el lado de arriba. */
+  boxHandles(x0, y0, x1, y1) {
+    let pos = handlePositions(x0, y0, x1, y1);
+    if (this.touchHandles) pos = spreadHandles(pos, [(x0 + x1) / 2, (y0 + y1) / 2]);
+    return { ...pos, rotate: [pos.n[0], pos.n[1] - this.handleSize().rotate] };
+  }
+
+  /** El asa más cercana al puntero, dentro de su zona de toque. */
+  nearestHandle(pos, sp, keys = [...HANDLE_KEYS, 'rotate']) {
+    let best = null;
+    let bd = this.handleSize().hit;
+    for (const k of keys) {
+      const d = Math.hypot(sp[0] - pos[k][0], sp[1] - pos[k][1]);
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    return best;
   }
 
   handleAt(sp) {
     const text = this.singleText();
     if (text) {
-      const f = this.textFrame(text);
-      for (const k of [...HANDLE_KEYS, 'rotate']) if (Math.hypot(sp[0] - f.pos[k][0], sp[1] - f.pos[k][1]) < 12) return `T${k}`;
-      return null;
+      const k = this.nearestHandle(this.textFrame(text).hpos, sp);
+      return k && `T${k}`;
     }
     const box = this.selectionBox();
     if (!box) return null;
-    const P = (x, y) => this.view.toScreen(x, y);
-    const [x0, y0] = P(box.x, box.y + box.h);
-    const [x1, y1] = P(box.x + box.w, box.y);
-    const hs = 12;
-    const pos = handlePositions(x0, y0, x1, y1);
-    for (const k of HANDLE_KEYS) if (Math.hypot(sp[0] - pos[k][0], sp[1] - pos[k][1]) < hs) return k;
-    if (Math.hypot(sp[0] - (x0 + x1) / 2, sp[1] - (y0 - 26)) < hs) return 'rotate';
-    return null;
+    const [x0, y0] = this.view.toScreen(box.x, box.y + box.h);
+    const [x1, y1] = this.view.toScreen(box.x + box.w, box.y);
+    return this.nearestHandle(this.boxHandles(x0, y0, x1, y1), sp);
   }
 
   /* ----------------------------------------------- recorte con asas */
@@ -1441,7 +1452,7 @@ export class Editor {
   cropHandleAt(f, sp, tol = 12) {
     const uv = this.cropUV(f.crop);
     let best = null;
-    let bd = Math.max(12, tol + 4);
+    let bd = Math.max(this.handleSize().hit, tol + 4);
     for (const [k, [u, v]] of Object.entries(uv)) {
       const [x, y] = this.view.toScreen(...this.cropWorld(f, u, v));
       const d = Math.hypot(sp[0] - x, sp[1] - y);
@@ -1637,10 +1648,12 @@ export class Editor {
     }
     if (this.imageSel && !this.selection.size) {
       const r = this.imageScreenRect();
-      if (r && Math.hypot(sp[0] - r[2], sp[1] - r[3]) < 12) {
-        const l = this.doc.layers.find((x) => x.id === this.imageSel);
+      const l = r && this.doc.layers.find((x) => x.id === this.imageSel);
+      const k = l && !l.locked && this.nearestHandle(this.boxHandles(...r), sp, HANDLE_KEYS);
+      if (k) {
+        const at = this.view.toWorld(...handlePositions(...r)[k]);
         this.history.begin();
-        this.drag = { mode: 'iscale', id: l.id, b0: this.imageBounds(l), base: this.doc };
+        this.drag = { mode: 'iscale', handle: k, id: l.id, b0: this.imageBounds(l), base: this.doc, off: [at[0] - wp[0], at[1] - wp[1]] };
         return;
       }
     }
@@ -1670,7 +1683,7 @@ export class Editor {
       } else if (k === 'e' || k === 'w') {
         this.drag = { mode: 'twidth', handle: k, shape: text, frame: f, start: sp, base: this.doc };
       } else {
-        this.drag = { mode: 'tscale', handle: k, shape: text, frame: f, base: this.doc };
+        this.drag = { mode: 'tscale', handle: k, shape: text, frame: f, base: this.doc, off: [f.pos[k][0] - sp[0], f.pos[k][1] - sp[1]] };
       }
       return;
     }
@@ -1682,7 +1695,10 @@ export class Editor {
       if (handle === 'rotate') {
         this.drag = { mode: 'rotate', start: wp, center: { x: box.x + box.w / 2, y: box.y + box.h / 2 }, shapes, base: this.doc };
       } else {
-        this.drag = { mode: 'scale', handle, box, shapes, base: this.doc };
+        // el tirador no salta al tomarlo: se guarda a qué distancia de él cayó el puntero
+        const hx = handle.includes('w') ? box.x : handle.includes('e') ? box.x + box.w : box.x + box.w / 2;
+        const hy = handle.includes('n') ? box.y + box.h : handle.includes('s') ? box.y : box.y + box.h / 2;
+        this.drag = { mode: 'scale', handle, box, shapes, base: this.doc, off: [hx - wp[0], hy - wp[1]] };
       }
       // los extremos de las líneas coinciden con los manejadores: un toque sin arrastrar elige lo que hay debajo
       this.drag.sp0 = sp;
@@ -2680,6 +2696,17 @@ export class Editor {
     return base >= minPt ? base : niceFontSize(minPt);
   }
 
+  /** Texto suelto (del portapapeles) como objeto de texto en el centro de la vista. */
+  addText(text) {
+    const l = this.ensureDrawableLayer();
+    if (!l) return null;
+    const st = this.getCurrentStyle();
+    const t = makeText(this.view.cx, this.view.cy, text, { ...st, fill: st.stroke !== 'none' ? st.stroke : '#111827', fillOpacity: 1, fillType: 'solid', stroke: 'none' }, this.newTextSize());
+    this.history.commit(addShapes(this.doc, l.id, [t]));
+    this.setSelection([t.id]);
+    return l;
+  }
+
   textAt(sp, wp) {
     const l = this.ensureDrawableLayer();
     if (!l) return;
@@ -3003,6 +3030,24 @@ export class Editor {
 
   /* --------------------------------------------------------- overlay */
 
+  /** Celular: marco tenue que une las asas cuando están separadas de un objeto chico. */
+  spreadFrame(out, pos) {
+    if (!this.touchHandles) return;
+    const pts = ['nw', 'ne', 'se', 'sw'].map((k) => pos[k].map((v) => Math.round(v * 10) / 10).join(',')).join(' ');
+    out.push(`<polygon points="${pts}" fill="none" stroke="#0ea5e9" stroke-opacity="0.45" stroke-dasharray="2 4"/>`);
+  }
+
+  /** Las 8 asas: cuadradas en las esquinas (proporcional), redondas en los lados (estira un eje). */
+  handlesOverlay(out, pos) {
+    const { size } = this.handleSize();
+    const r2 = (v) => Math.round(v * 10) / 10;
+    this.spreadFrame(out, pos);
+    for (const k of HANDLE_KEYS) {
+      const [x, y] = pos[k];
+      out.push(`<rect class="h" x="${r2(x - size / 2)}" y="${r2(y - size / 2)}" width="${size}" height="${size}" ${k.length === 1 ? `rx="${size / 2}"` : ''} fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
+    }
+  }
+
   /** SVG de la capa de interacción (en pantalla). */
   overlay() {
     const P = (x, y) => this.view.toScreen(x, y);
@@ -3058,27 +3103,27 @@ export class Editor {
       const f = this.textFrame(single);
       const pt = (p) => `${r2(p[0])},${r2(p[1])}`;
       out.push(`<polygon points="${f.corners.map(pt).join(' ')}" fill="none" stroke="#0ea5e9" stroke-dasharray="4 3"/>`);
+      const { size, r: rr } = this.handleSize();
+      this.spreadFrame(out, f.hpos);
       for (const k of HANDLE_KEYS) {
-        const [hx, hy] = f.pos[k];
+        const [hx, hy] = f.hpos[k];
         const side = k === 'e' || k === 'w';
-        out.push(`<rect class="h" x="${r2(hx - 5)}" y="${r2(hy - 5)}" width="10" height="10" ${side ? 'rx="5"' : ''} fill="${side ? '#0ea5e9' : '#fff'}" stroke="#0ea5e9" stroke-width="1.5" transform="rotate(${single.rotation || 0} ${r2(hx)} ${r2(hy)})"/>`);
+        out.push(`<rect class="h" x="${r2(hx - size / 2)}" y="${r2(hy - size / 2)}" width="${size}" height="${size}" ${side ? `rx="${size / 2}"` : ''} fill="${side ? '#0ea5e9' : '#fff'}" stroke="#0ea5e9" stroke-width="1.5" transform="rotate(${single.rotation || 0} ${r2(hx)} ${r2(hy)})"/>`);
       }
-      out.push(`<line x1="${r2(f.pos.n[0])}" y1="${r2(f.pos.n[1])}" x2="${r2(f.pos.rotate[0])}" y2="${r2(f.pos.rotate[1])}" stroke="#0ea5e9"/>`);
-      out.push(`<circle cx="${r2(f.pos.rotate[0])}" cy="${r2(f.pos.rotate[1])}" r="6" fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
+      const { n, rotate: q } = f.hpos;
+      out.push(`<line x1="${r2(n[0])}" y1="${r2(n[1])}" x2="${r2(q[0])}" y2="${r2(q[1])}" stroke="#0ea5e9"/>`);
+      out.push(`<circle cx="${r2(q[0])}" cy="${r2(q[1])}" r="${rr}" fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
     } else if (box && this.tool === 'select') {
       const [x0, y0] = P(box.x, box.y + box.h);
       const [x1, y1] = P(box.x + box.w, box.y);
       out.push(`<rect x="${r2(x0)}" y="${r2(y0)}" width="${r2(x1 - x0)}" height="${r2(y1 - y0)}" fill="none" stroke="#0ea5e9" stroke-dasharray="4 3"/>`);
-      const pos = handlePositions(x0, y0, x1, y1);
-      for (const k of HANDLE_KEYS) {
-        out.push(`<rect class="h" x="${r2(pos[k][0] - 5)}" y="${r2(pos[k][1] - 5)}" width="10" height="10" fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
-      }
-      const cx = (x0 + x1) / 2;
-      out.push(`<line x1="${r2(cx)}" y1="${r2(y0)}" x2="${r2(cx)}" y2="${r2(y0 - 26)}" stroke="#0ea5e9"/>`);
-      out.push(`<circle cx="${r2(cx)}" cy="${r2(y0 - 26)}" r="6" fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
+      const pos = this.boxHandles(x0, y0, x1, y1);
+      this.handlesOverlay(out, pos);
+      out.push(`<line x1="${r2(pos.n[0])}" y1="${r2(pos.n[1])}" x2="${r2(pos.rotate[0])}" y2="${r2(pos.rotate[1])}" stroke="#0ea5e9"/>`);
+      out.push(`<circle cx="${r2(pos.rotate[0])}" cy="${r2(pos.rotate[1])}" r="${this.handleSize().r}" fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
     }
 
-    // imagen raster seleccionada (capa desbloqueada): caja y asa de escala
+    // imagen raster seleccionada (capa desbloqueada): caja y asas de escala
     const ir = this.tool === 'select' && !cropF ? this.imageScreenRect() : null;
     if (cropF) {
       // recorte: el archivo entero en trazo tenue, lo visible con su borde y 8 asas (esquinas y medios)
@@ -3092,19 +3137,20 @@ export class Editor {
       out.push(`<polygon points="${poly(vis)}" fill="none" stroke="#fff" stroke-width="3"/>`);
       out.push(`<polygon points="${poly(vis)}" fill="none" stroke="#0ea5e9" stroke-width="1.5"/>`);
       const uv = this.cropUV(c);
+      const cr = this.touchHandles ? 10 : 6;
       const active = this.drag?.mode === 'crop' ? this.drag.handle : null;
       for (const [k, [u, v]] of Object.entries(uv)) {
         const [x, y] = S(u, v);
         const corner = k.length === 2;
         const on = k === active;
         out.push(corner
-          ? `<rect class="h" x="${r2(x - 6)}" y="${r2(y - 6)}" width="12" height="12" fill="${on ? '#0ea5e9' : '#fff'}" stroke="#0ea5e9" stroke-width="2"/>`
-          : `<circle class="h" cx="${r2(x)}" cy="${r2(y)}" r="6" fill="${on ? '#0ea5e9' : '#fff'}" stroke="#0ea5e9" stroke-width="2"/>`);
+          ? `<rect class="h" x="${r2(x - cr)}" y="${r2(y - cr)}" width="${2 * cr}" height="${2 * cr}" fill="${on ? '#0ea5e9' : '#fff'}" stroke="#0ea5e9" stroke-width="2"/>`
+          : `<circle class="h" cx="${r2(x)}" cy="${r2(y)}" r="${cr}" fill="${on ? '#0ea5e9' : '#fff'}" stroke="#0ea5e9" stroke-width="2"/>`);
       }
     }
     if (ir) {
       out.push(`<rect x="${r2(ir[0])}" y="${r2(ir[1])}" width="${r2(ir[2] - ir[0])}" height="${r2(ir[3] - ir[1])}" fill="rgba(14,165,233,.05)" stroke="#0ea5e9" stroke-dasharray="4 3"/>`);
-      out.push(`<rect class="h" x="${r2(ir[2] - 5)}" y="${r2(ir[3] - 5)}" width="10" height="10" fill="#fff" stroke="#0ea5e9" stroke-width="1.5"/>`);
+      this.handlesOverlay(out, this.boxHandles(...ir));
     }
 
     if (this.tool === 'rotate' && this.pivot) {
@@ -3348,6 +3394,29 @@ function handlePositions(x0, y0, x1, y1) {
   const cx = (x0 + x1) / 2;
   const cy = (y0 + y1) / 2;
   return { nw: [x0, y0], n: [cx, y0], ne: [x1, y0], e: [x1, cy], se: [x1, y1], s: [cx, y1], sw: [x0, y1], w: [x0, cy] };
+}
+
+/**
+ * Separa las asas de una caja chica (recta o girada) para que cada una se
+ * pueda tocar con el dedo y quede sitio al medio para mover el objeto.
+ */
+function spreadHandles(pos, c, half = 48) {
+  const axis = (p) => {
+    const d = [p[0] - c[0], p[1] - c[1]];
+    return [d, Math.hypot(d[0], d[1])];
+  };
+  // semiejes de la caja; si uno no tiene largo (una línea), va perpendicular al otro
+  let [u, lu] = axis(pos.e);
+  let [v, lv] = axis(pos.s);
+  if (lu < 1e-6 && lv < 1e-6) [u, lu, v, lv] = [[1, 0], 1, [0, 1], 1];
+  else if (lu < 1e-6) [u, lu] = [[v[1], -v[0]], lv];
+  else if (lv < 1e-6) [v, lv] = [[-u[1], u[0]], lu];
+  const hu = Math.max(half, Math.hypot(pos.e[0] - c[0], pos.e[1] - c[1])) / lu;
+  const hv = Math.max(half, Math.hypot(pos.s[0] - c[0], pos.s[1] - c[1])) / lv;
+  const at = (a, b) => [c[0] + u[0] * hu * a + v[0] * hv * b, c[1] + u[1] * hu * a + v[1] * hv * b];
+  const out = { nw: at(-1, -1), n: at(0, -1), ne: at(1, -1), e: at(1, 0), se: at(1, 1), s: at(0, 1), sw: at(-1, 1), w: at(-1, 0) };
+  if (pos.rotate) out.rotate = [out.n[0] + pos.rotate[0] - pos.n[0], out.n[1] + pos.rotate[1] - pos.n[1]];
+  return out;
 }
 
 function constrain(start, end, tool) {

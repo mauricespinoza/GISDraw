@@ -322,6 +322,39 @@ export function scaleShape(shape, origin, sx, sy) {
   return out;
 }
 
+/**
+ * Factores al estirar una caja {x, y, w, h} (y hacia arriba) desde uno de sus
+ * tiradores hasta el punto `p`. Las esquinas ('nw', 'ne', 'se', 'sw') siempre
+ * conservan la proporción: manda el avance del puntero sobre la diagonal. Los
+ * lados ('n', 'e', 's', 'w') cambian solo ese eje, salvo con `uniform`. Queda
+ * fijo el lado o la esquina opuesta, o el centro con `center`.
+ */
+export function stretchFactors(box, handle, p, { center = false, uniform = false } = {}) {
+  const mx = box.x + box.w / 2;
+  const my = box.y + box.h / 2;
+  const has = (k) => handle.includes(k);
+  // tirador arrastrado y ancla ('n' es arriba = máximo y)
+  const fx = has('w') ? box.x : has('e') ? box.x + box.w : mx;
+  const fy = has('n') ? box.y + box.h : has('s') ? box.y : my;
+  const anchor = center ? { x: mx, y: my } : { x: 2 * mx - fx, y: 2 * my - fy };
+  const vx = fx - anchor.x;
+  const vy = fy - anchor.y;
+  const flat = 1e-6 * Math.max(box.w, box.h); // una línea horizontal o vertical no tiene ese eje
+  const min = 0.01;
+  if (handle.length === 2) {
+    const d2 = vx * vx + vy * vy;
+    const k = d2 > 0 ? Math.max(min, ((p[0] - anchor.x) * vx + (p[1] - anchor.y) * vy) / d2) : 1;
+    return { anchor, sx: k, sy: k };
+  }
+  const horizontal = has('e') || has('w');
+  let k = 1;
+  if (horizontal && box.w > flat) k = (p[0] - anchor.x) / vx;
+  else if (!horizontal && box.h > flat) k = (p[1] - anchor.y) / vy;
+  if (Math.abs(k) < min) k = k < 0 ? -min : min;
+  const other = uniform ? Math.abs(k) : 1;
+  return horizontal ? { anchor, sx: k, sy: other } : { anchor, sx: other, sy: k };
+}
+
 /** Medidas de papel (mm) del estilo que crecen con la escala de la forma. */
 const SIZE_KEYS = ['strokeWidth', 'casingWidth', 'waveAmp', 'waveLen', 'ornamentSpacing', 'ornamentGap', 'ornamentSize', 'patternSize', 'markerSize', 'pointSize', 'profileSize', 'profileGap', 'profileHaloWidth'];
 
