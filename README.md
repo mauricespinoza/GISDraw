@@ -125,7 +125,16 @@ menú del sistema (copiar, pegar) hace falta. Lo único que una página no puede
 impedir es Mayús + clic secundario en Firefox, que fuerza el menú del
 navegador.
 
-El dedo **nunca dibuja**, así la palma apoyada no deja trazos. En pantallas
+**En un celular** el dedo dibuja, mueve y estira desde el comienzo (no hay
+lápiz), **deshacer y rehacer** están abajo a la izquierda y el panel se abre como
+hoja inferior: su manija lo agranda con un toque y lo cierra al arrastrarla hacia
+abajo.
+
+Al **estirar** lo seleccionado, las esquinas (cuadradas) conservan la proporción
+y los tiradores de los lados (redondos) cambian solo el ancho o el alto; con Mayús
+el lado también es parejo y con Alt queda fijo el centro.
+
+En tableta el dedo **nunca dibuja**, así la palma apoyada no deja trazos. En pantallas
 táctiles sin lápiz, el botón **Dedo ✍︎** hace que el dedo dibuje. Con el
 Pencil flotando (iPad compatibles) ya se ven el snapping y la línea elástica
 antes de tocar. La barra contextual inferior trae, según la herramienta, lo
@@ -802,6 +811,9 @@ svg2pdf.
 Al editar un texto (doble clic en el mapa o en un cuadro del layout) aparece una barra: selecciona parte de las letras y cambia su **color**, **tamaño (pt)**, **negrita** o **cursiva** sin afectar el resto (`Aa` quita el formato). Sin selección afecta a todo el texto. El formato se guarda en `shape.runs` (`{s,e,color,scale,bold,italic}`), sale como `<tspan>` en SVG/Illustrator y se conserva al pasar un texto del layout a una capa.
 
 ## Portapapeles
+
+- **En el celular**: con la herramienta Selección, **Copiar** y **Pegar** están siempre en la barra flotante. iOS pregunta con su globo «Pegar»; si no deja leer el portapapeles se abre un recuadro donde mantener apretado y pegar.
+- **Texto suelto** copiado de otra app entra como objeto de texto en el centro de la vista.
 
 - **Ctrl+C / Ctrl+X / Ctrl+V** funcionan dentro de la app (conservan formato, tramos de texto y grupos; cada pegado sucesivo se desplaza un poco más) y con el sistema: lo copiado se deja como SVG (Illustrator lo pega editable).
 - **Pegar SVG** de Illustrator: un texto con varios estilos (color, tamaño, negrita, cursiva) entra como un solo texto con tramos.

@@ -107,6 +107,31 @@ export function askText(title, value = '', { label = '', placeholder = '', hint 
   });
 }
 
+/**
+ * Pegar a mano, para cuando el navegador no deja leer el portapapeles con un
+ * botón: un recuadro donde mantener apretado y tocar «Pegar» del sistema.
+ * `read(dataTransfer)` se llama dentro del evento (después queda vacío); se
+ * devuelve su resultado, o null si se cancela.
+ */
+export function askPaste(read) {
+  return new Promise((resolve) => {
+    const box = h('div', { class: 'dlg-paste', contenteditable: 'true', role: 'textbox', 'aria-label': 'Pegar aquí' });
+    box.addEventListener('beforeinput', (e) => e.inputType !== 'insertFromPaste' && e.preventDefault());
+    box.addEventListener('paste', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resolve(read(e.clipboardData));
+      handle.cancel();
+    });
+    const handle = shell({
+      title: 'Pegar',
+      body: [h('p', { class: 'dlg-msg' }, 'El navegador no dejó leer el portapapeles. Mantén apretado el recuadro y toca «Pegar».'), box],
+      okLabel: null,
+      onCancel: () => resolve(null),
+    });
+  });
+}
+
 const fmtNum = (v, step) => {
   const d = String(step).includes('.') ? String(step).split('.')[1].length : 0;
   return Number(v).toFixed(Math.min(d, 6));

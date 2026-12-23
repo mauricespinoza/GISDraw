@@ -1533,6 +1533,10 @@ body {
   white-space: nowrap;
 }
 
+#tip[hidden] {
+  display: none;
+}
+
 #tip kbd {
   color: #fcd34d;
 }
@@ -2504,4 +2508,363 @@ body {
 
 .lp-bgrow .check input {
   flex: none;
+}
+
+/* ------------------------------------------------ celular (pantalla táctil chica)
+
+   Misma condición que `phoneQuery` en src/ui/dom.js. Fuera de ella, deshacer y rehacer
+   siguen solo en la barra superior y el panel no tiene manija. */
+#undo-m,
+#panel-grip {
+  display: none;
+}
+
+@media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+  :root {
+    --undo-w: 108px;
+  }
+
+  #app {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  /* abajo a la izquierda, también sobre la lámina del layout */
+  #undo-m {
+    position: absolute;
+    left: 8px;
+    bottom: 10px;
+    z-index: 8;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    background: rgba(36, 23, 15, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  }
+
+  #undo-m button {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 11px;
+    background: none;
+    color: #f3ebdc;
+    touch-action: manipulation;
+  }
+
+  #undo-m button:active {
+    background: #4a3626;
+  }
+
+  #undo-m button:disabled {
+    opacity: 0.35;
+  }
+
+  #undo-m .ico {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  #topbar #btn-undo,
+  #topbar #btn-redo {
+    display: none;
+  }
+
+  /* barra superior: botones para el dedo y el del panel siempre a la vista */
+  :root {
+    --top-h: 52px;
+  }
+
+  #topbar .tb {
+    height: 44px;
+    min-width: 44px;
+  }
+
+  #topbar .mode-switch button {
+    height: 40px;
+    min-width: 44px;
+  }
+
+  #topbar .scale-box input {
+    height: 40px;
+    font-size: 16px;
+    width: 72px;
+  }
+
+  #topbar #btn-panel {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    box-shadow: -8px 0 10px 2px var(--bg);
+  }
+
+  /* las barras flotantes dejan libre el rincón de deshacer / rehacer */
+  #contextbar,
+  #app.has-sel #propbar {
+    left: var(--undo-w);
+    right: 8px;
+    bottom: 10px;
+    width: max-content;
+    max-width: calc(100% - var(--undo-w) - 8px);
+    transform: none;
+  }
+
+  #contextbar {
+    padding: 3px;
+    gap: 4px;
+    scrollbar-width: none;
+  }
+
+  #contextbar button {
+    height: 44px;
+  }
+
+  #contextbar button.ico {
+    width: 44px;
+    flex: none;
+  }
+
+  #propbar {
+    height: 52px;
+  }
+
+  #propbar .pb-btn,
+  #propbar .pb-sel,
+  #propbar .pb-num {
+    height: 40px;
+    min-width: 40px;
+    flex: none;
+  }
+
+  #propbar .pb-color {
+    width: 38px;
+    height: 38px;
+  }
+
+  #app.has-sel #contextbar {
+    left: 8px;
+    bottom: 70px;
+    max-width: calc(100% - 16px);
+  }
+
+  /* con el panel abierto la barra de propiedades sobra: el estilo está en el panel */
+  #app.has-sel:not(.panel-hidden) #propbar {
+    display: none;
+  }
+
+  #app.has-sel:not(.panel-hidden) #contextbar {
+    left: var(--undo-w);
+    bottom: 10px;
+    max-width: calc(100% - var(--undo-w) - 8px);
+  }
+
+  #btn-north {
+    top: 10px;
+    bottom: auto;
+    width: 44px;
+    height: 44px;
+  }
+
+  /* lámina del layout: los botones en una fila que se desliza y sin la ayuda del mouse, para dejarle el sitio a la hoja */
+  .lp-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .lp-bar .btn {
+    flex: none;
+    height: 44px;
+  }
+
+  .lp-bar .lp-hint {
+    display: none;
+  }
+
+  .lp-page {
+    margin-top: 48px;
+  }
+
+  #status {
+    width: max-content;
+    max-width: calc(100% - 20px);
+  }
+
+  /* menús: casi todo el ancho y renglones altos */
+  .menu button {
+    min-height: 44px;
+  }
+
+  .menu-wrap .menu {
+    left: calc(8px + env(safe-area-inset-left)) !important;
+    right: calc(8px + env(safe-area-inset-right));
+    min-width: 0;
+    max-width: 420px;
+    max-height: calc(100dvh - var(--top-h) - env(safe-area-inset-top) - 24px);
+  }
+
+  .menu.ctx {
+    max-height: 60dvh;
+  }
+
+  /* relleno / trazo: los cuatro atajos en fila, no de 22 px */
+  #toolbar .sw-row {
+    grid-template-columns: repeat(4, 36px);
+    gap: 6px;
+  }
+
+  #toolbar .sw-mini {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
+
+  /* el panel comparte la pantalla con el dibujo: los cambios se ven al hacerlos */
+  #panel {
+    position: static;
+    width: auto;
+    min-width: 0;
+    box-shadow: none;
+  }
+
+  #tabs {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex: none;
+  }
+
+  #tabs button {
+    flex: 0 0 68px;
+    min-height: 44px;
+  }
+
+  #panel .row {
+    min-height: 44px;
+  }
+
+  #panel .row input[type='number'],
+  #panel .row input[type='text'],
+  #panel .row select,
+  .dlg-card input[type='text'],
+  .dlg-card input[type='number'],
+  .dlg-card select {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  #panel .btn,
+  .dlg-foot .btn {
+    min-height: 44px;
+  }
+
+  #panel .layer .ico {
+    min-width: 34px;
+    min-height: 40px;
+  }
+
+  #panel input[type='checkbox'],
+  .dlg-card input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+  }
+
+  .gdlg-x {
+    width: 44px;
+    height: 44px;
+    top: 2px;
+    right: 2px;
+  }
+
+  .gdlg-card {
+    max-height: calc(100dvh - 24px);
+  }
+}
+
+/* celular vertical: el panel es una hoja inferior, entre el dibujo y las herramientas */
+@media (pointer: coarse) and (max-width: 600px) {
+  #topbar .brand {
+    display: none;
+  }
+
+  #app,
+  #app.panel-hidden {
+    grid-template-rows: var(--top-h) minmax(0, 1fr) 46dvh var(--tool-h);
+    grid-template-areas: 'top' 'view' 'panel' 'tools';
+  }
+
+  #app.panel-tall {
+    grid-template-rows: var(--top-h) minmax(0, 1fr) 72dvh var(--tool-h);
+  }
+
+  #app.panel-hidden {
+    grid-template-rows: var(--top-h) minmax(0, 1fr) 0 var(--tool-h);
+  }
+
+  #panel {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  #panel-grip {
+    display: grid;
+    place-items: center;
+    flex: none;
+    height: 26px;
+    border: 0;
+    padding: 0;
+    background: var(--panel2);
+    touch-action: none;
+  }
+
+  #panel-grip::before {
+    content: '';
+    width: 44px;
+    height: 5px;
+    border-radius: 3px;
+    background: #b9a88f;
+  }
+}
+
+/* celular horizontal: el panel va al costado, sin tapar el dibujo */
+@media (pointer: coarse) and (min-width: 601px) and (max-height: 500px) {
+  #app {
+    grid-template-columns: var(--tool-w) minmax(0, 1fr) min(320px, 44vw);
+    grid-template-areas: 'top top top' 'tools view panel';
+  }
+
+  #app.panel-hidden {
+    grid-template-columns: var(--tool-w) minmax(0, 1fr) 0;
+  }
+
+  #toolbar button {
+    height: 44px;
+  }
+
+  #toolbar .sw-row {
+    grid-template-columns: 40px;
+  }
+}
+
+.dlg-paste {
+  min-height: 96px;
+  margin-top: 10px;
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 16px;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }

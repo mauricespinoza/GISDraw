@@ -14,8 +14,8 @@ import { alignOf } from './textLayout.js';
 import { Panels, FONTS } from './ui/panels.js';
 import { LayoutEditor } from './ui/layoutEditor.js';
 import { ALIGN_ICONS, ICONS } from './ui/icons.js';
-import { h, popSlider, popSliderOpen } from './ui/dom.js';
-import { askChoice, askConfirm, askForm, askText } from './ui/dialog.js';
+import { h, isPhone, phoneQuery, popSlider, popSliderOpen } from './ui/dom.js';
+import { askChoice, askConfirm, askForm, askPaste, askText } from './ui/dialog.js';
 import { DASHES, defaultStyle, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
@@ -233,6 +233,19 @@ async function rasterizeSvgImage(im) {  // → { bitmap, blob: Promise<Blob>, bo
   return { bitmap: await createImageBitmap(out), blob: canvasBlob(out), bounds };
 }
 
+/** Lo que trae un DataTransfer (evento `paste`), leído de una vez: { texts, blobs, types }. */
+function readTransfer(dt) {
+  const texts = {};
+  for (const t of dt?.types || []) {
+    if (t === 'Files') continue;
+    const v = dt.getData(t);
+    if (v) texts[t] = v;
+  }
+  const files = [...(dt?.files || []), ...[...(dt?.items || [])].filter((i) => i.kind === 'file').map((i) => i.getAsFile())].filter(Boolean);
+  const blobs = [...new Map(files.map((f) => [`${f.name}|${f.size}|${f.type}`, f])).values()];
+  return { texts, blobs, types: [...(dt?.types || [])] };
+}
+
 class App {
   constructor() {
     this.settings = {
@@ -270,6 +283,19 @@ class App {
       onEditText: (t, isNew) => this.editText(t, isNew),
       onStyleEdit: (patch, final) => this.editStyle(patch, final),
     });
+    // en un celular no hay lápiz: el dedo dibuja, mueve y estira (se elige solo la primera vez; el botón Dedo lo cambia)
+    if (isPhone() && !this.settings.phoneReady) {
+      this.settings.phoneReady = true;
+      this.settings.fingerDraws = true;
+      writeJSON(SETTINGS_KEY, this.settings);
+    }
+    const onPhone = () => {
+      this.editor.touchHandles = isPhone();
+      this.ctxBarSig = null;
+      this.onEditorChange();
+    };
+    this.editor.touchHandles = isPhone();
+    phoneQuery?.addEventListener?.('change', onPhone);
     this.editor.onEditOrnament = () => this.showPanel('geology');
     this.editor.onCrop = (id, patch, final) => this.cropImageTarget(id, patch, final);
     this.editor.onCommandKey = (e) => this.commandKey(e);
@@ -378,6 +404,7 @@ class App {
   onEditorChange() {
     this.renderer.request();
     this.syncToggles();
+    this.updateUndo();
     this.updateContextBar();
     if (this.lastTool !== this.editor.tool) {
       this.lastTool = this.editor.tool;
@@ -716,10 +743,25 @@ class App {
     this.renderer.request({ settled: true });
   }
 
+  /** Celular: al abrir el panel el lienzo se achica; si lo seleccionado quedó fuera, la vista se corre hasta él. */
+  keepSelectionInView() {
+    const box = this.editor.selectionBox();
+    const v = this.view;
+    if (!box || v.rot || !v.vh) return;
+    const [x, y] = v.toScreen(box.x + box.w / 2, box.y + box.h / 2);
+    const h = v.vh - 70; // abajo están las barras flotantes
+    const inside = x > 40 && x < v.vw - 40 && y > 60 && y < h - 40;
+    if (!inside) v.panBy(v.vw / 2 - x, Math.max(h, 0) / 2 + 10 - y);
+  }
+
   observeSize() {
     const ro = new ResizeObserver(() => {
       const r = this.viewport.getBoundingClientRect();
       this.view.resize(r.width, r.height);
+      if (isPhone()) {
+        this.keepSelectionInView();
+        this.layout.schedule(200); // la hoja se vuelve a encajar
+      }
     });
     ro.observe(this.viewport);
   }
@@ -1031,6 +1073,10 @@ class App {
   buildTopbar() {
     const $ = (id) => document.getElementById(id);
     $('btn-undo').onclick = () => this.history.undo();
+    // celular: deshacer / rehacer junto al pulgar; con un trazo a medio dibujar, deshace su último vértice
+    $('btn-undo-m').onclick = () => (this.editor.draft ? this.editor.undoDraftNode() : this.history.undo());
+    $('btn-redo-m').onclick = () => this.history.redo();
+    this.setupSheet();
     $('btn-save').onclick = () => this.saveProject().catch((err) => this.message(`Error: ${err.message}`, 6000));
     $('btn-redo').onclick = () => this.history.redo();
     $('btn-snap').onclick = () => this.saveSettings({ snap: !this.settings.snap });
@@ -1053,7 +1099,7 @@ class App {
     $('btn-panel').onclick = () => this.togglePanel();
     $('btn-help').onclick = () => this.toggleHelp();
     $('btn-north').onclick = () => this.view.resetRotation();
-    if (window.innerWidth < 900) document.getElementById('app').classList.add('panel-hidden');
+    if (window.innerWidth < 900 || isPhone()) document.getElementById('app').classList.add('panel-hidden');
     this.scaleInput = $('in-scale');
     this.scaleInput.addEventListener('change', () => {
       const v = Number(this.scaleInput.value.replace(/[.\s]/g, '').replace(',', '.'));
@@ -1287,8 +1333,11 @@ class App {
   }
 
   updateUndo() {
-    document.getElementById('btn-undo').disabled = !this.history.past.length;
-    document.getElementById('btn-redo').disabled = !this.history.future.length;
+    const $ = (id) => document.getElementById(id);
+    const { past, future } = this.history;
+    $('btn-undo').disabled = !past.length;
+    $('btn-undo-m').disabled = !past.length && !this.editor.draft;
+    $('btn-redo').disabled = $('btn-redo-m').disabled = !future.length;
   }
 
   updateAttribution() {
@@ -1308,23 +1357,35 @@ class App {
     document.getElementById('coords').innerHTML = `${formatDMS(lat, true)} ${formatDMS(lon, false)}<br>${Math.round(wp[0])} E ${Math.round(wp[1])} N${z != null ? ` · ${Math.round(z)} m` : ''}`;
   }
 
+  /**
+   * Celular (sin teclado ni clic derecho): lo más usado primero, a la vista. «Pegar» está siempre,
+   * porque lo copiado en otra app (una foto, un texto) no se sabe hasta leer el portapapeles.
+   */
+  phoneClipActions(b) {
+    const ed = this.editor;
+    const paste = b('Pegar', () => this.paste(false).catch((err) => this.message(`Pegar: ${err.message}`, 6000)));
+    if (!ed.selection.size) return [paste];
+    return [b('Copiar', () => this.copy()), paste, b('Duplicar', () => ed.duplicate()), b('Eliminar', () => ed.deleteSelection()), b('Cortar', () => this.cut())];
+  }
+
   /** Duplicar, cortar, copiar, orden y pegar: lo que se hace con la selección (selección y nodos). */
-  selectionActions(items, b, { duplicate = true } = {}) {
+  selectionActions(items, b, { duplicate = true, clip = true } = {}) {
     const ed = this.editor;
     if (ed.selection.size) {
       items.push(
         this.canSimplify() ? b('Simplificar', () => this.simplifyDialog().catch((err) => this.message(`Error: ${err.message}`, 6000))) : null,
-        duplicate ? b('Duplicar', () => ed.duplicate()) : null,
-        b('Cortar', () => this.cut()),
-        b('Copiar', () => this.copy()),
+        duplicate && clip ? b('Duplicar', () => ed.duplicate()) : null,
+        clip ? b('Cortar', () => this.cut()) : null,
+        clip ? b('Copiar', () => this.copy()) : null,
         b('Al frente', () => this.history.commit(arrange(this.history.doc, ed.selection, 'front'))),
         b('Al fondo', () => this.history.commit(arrange(this.history.doc, ed.selection, 'back'))),
-        b('Eliminar', () => ed.deleteSelection()),
+        clip ? b('Eliminar', () => ed.deleteSelection()) : null,
       );
     }
     for (let i = items.length - 1; i >= 0; i--) if (!items[i]) items.splice(i, 1);
     if (ed.selection.size >= 2) items.push(...this.alignIcons());
-    if (this.clipboard.length) items.push(b('Pegar', () => this.paste(false)), b('Pegar en el lugar', () => this.paste(true)));
+    if (this.clipboard.length && clip) items.push(b('Pegar', () => this.paste(false)));
+    if (this.clipboard.length) items.push(b('Pegar en el lugar', () => this.paste(true)));
   }
 
   /**
@@ -1435,11 +1496,12 @@ class App {
       }
       this.selectionActions(items, b, { duplicate: !touch });
     } else if (['select', 'lasso'].includes(ed.tool)) {
+      if (isPhone()) items.push(...this.phoneClipActions(b));
       items.push(b(ed.addMode ? 'Añadir a selección ✓' : 'Añadir a selección', () => {
         ed.addMode = !ed.addMode;
         this.updateContextBar();
       }, ed.addMode ? 'on' : ''));
-      this.selectionActions(items, b);
+      this.selectionActions(items, b, { clip: !isPhone() });
     }
     bar.replaceChildren(...items);
     bar.hidden = !items.length;
@@ -1448,6 +1510,29 @@ class App {
   showPanel(tab) {
     document.getElementById('app').classList.remove('panel-hidden');
     this.panels.show(tab);
+  }
+
+  /** Celular: el panel es una hoja inferior; su manija la agranda (arriba) o la achica y cierra (abajo). */
+  setupSheet() {
+    const app = document.getElementById('app');
+    const grip = document.getElementById('panel-grip');
+    let y0 = null;
+    grip.addEventListener('pointerdown', (e) => {
+      y0 = e.clientY;
+      grip.setPointerCapture?.(e.pointerId);
+    });
+    grip.addEventListener('pointercancel', () => (y0 = null));
+    grip.addEventListener('pointerup', (e) => {
+      if (y0 == null) return;
+      const dy = e.clientY - y0;
+      y0 = null;
+      if (Math.abs(dy) < 12) app.classList.toggle('panel-tall');
+      else if (dy < 0) app.classList.add('panel-tall');
+      else if (app.classList.contains('panel-tall')) app.classList.remove('panel-tall');
+      else this.togglePanel();
+    });
+    // teclado y lectores de pantalla (un toque ya lo atendió pointerup)
+    grip.addEventListener('click', (e) => e.detail === 0 && app.classList.toggle('panel-tall'));
   }
 
   togglePanel() {
@@ -2120,26 +2205,19 @@ class App {
     document.addEventListener('copy', (e) => {
       if (editable(e.target) || !this.editor.selection.size) return;
       put(e, this.copy({ toSystem: false }));
+      this.clipSynced = true;
     });
     document.addEventListener('cut', (e) => {
       if (editable(e.target) || !this.editor.selection.size) return;
       put(e, this.cut({ toSystem: false }));
+      this.clipSynced = true;
     });
     document.addEventListener('paste', (e) => {
       if (editable(e.target)) return;
       e.preventDefault();
-      const dt = e.clipboardData;
       const inPlace = !!this.pasteInPlaceNext;
       this.pasteInPlaceNext = false;
-      const texts = {};
-      for (const t of dt?.types || []) {
-        if (t === 'Files') continue;
-        const v = dt.getData(t);
-        if (v) texts[t] = v;
-      }
-      const files = [...(dt?.files || []), ...[...(dt?.items || [])].filter((i) => i.kind === 'file').map((i) => i.getAsFile())].filter(Boolean);
-      const blobs = [...new Map(files.map((f) => [`${f.name}|${f.size}|${f.type}`, f])).values()];
-      this.pasteData({ texts, blobs, types: [...(dt?.types || [])] }, { inPlace, apiFallback: true }).catch((err) => this.message(`Pegar: ${err.message}`, 6000));
+      this.pasteData(readTransfer(e.clipboardData), { inPlace, apiFallback: true }).catch((err) => this.message(`Pegar: ${err.message}`, 6000));
     });
   }
 
@@ -2352,7 +2430,9 @@ class App {
     this.updateContextBar();
     if (!this.clipboard.length) return null;
     const svg = selectionSvg(this.clipboard, { refScale: this.history.doc.refScale, est: this.editor.est(), name: this.layerOf(this.clipboard[0].id)?.name || 'GISDrawer' });
-    if (toSystem && svg) navigator.clipboard?.writeText(svg).catch(() => null);
+    // ¿quedó también en el portapapeles del sistema? Si es así, un texto que aparezca ahí después es más nuevo
+    this.clipSynced = false;
+    if (toSystem && svg) navigator.clipboard?.writeText(svg).then(() => (this.clipSynced = true), () => null);
     this.message(`${this.clipboard.length} objeto(s) copiado(s) · se pueden pegar en Illustrator`);
     return svg;
   }
@@ -2401,8 +2481,8 @@ class App {
     this.editor.changed();
     this.lastPastedImage = file;
     // solo llegó una imagen: si venía de Illustrator, su dibujo vectorial no se pudo leer
-    const tip = hint ? ' ¿Era un dibujo de Illustrator? Ctrl+Z y activa en Illustrator Preferencias → Gestión del portapapeles → «Copiar como: código SVG», o impórtalo con Importar → Illustrator / PDF.' : '';
-    this.message(`Imagen pegada en la capa «${layer.name}»: arrástrala para moverla, tira de sus esquinas para escalarla y Supr la borra.${tip}`, hint ? 11000 : 6000);
+    const tip = hint && !isPhone() ? ' ¿Era un dibujo de Illustrator? Ctrl+Z y activa en Illustrator Preferencias → Gestión del portapapeles → «Copiar como: código SVG», o impórtalo con Importar → Illustrator / PDF.' : '';
+    this.message(`Imagen pegada en la capa «${layer.name}»: arrástrala para moverla, ${isPhone() ? 'tira de una esquina para escalarla o de un lado para estirarla' : 'tira de sus esquinas para escalarla, de sus lados para estirarla y Supr la borra'}.${tip}`, tip ? 11000 : 6000);
   }
 
   /**
@@ -2423,8 +2503,10 @@ class App {
     }
     let items;
     try {
-      items = await navigator.clipboard.read({ unsanitized: ['text/html', 'image/svg+xml'] });
+      // Safari muestra su globo «Pegar» en cada lectura y solo la permite dentro del toque: una sola, sin reintentos
+      items = await (isAppleTouch() ? navigator.clipboard.read() : navigator.clipboard.read({ unsanitized: ['text/html', 'image/svg+xml'] }));
     } catch {
+      if (isAppleTouch()) return null;
       try {
         items = await navigator.clipboard.read();
       } catch {
@@ -2454,7 +2536,13 @@ class App {
 
   /** Pegar desde un botón o Ctrl+F/B: el portapapeles del sistema si se puede leer, si no el interno. */
   async paste(inPlace, where = 'front') {
-    const data = (await this.readClipboardApi()) || { texts: {}, blobs: [], types: [] };
+    let data = await this.readClipboardApi();
+    // sin permiso y sin nada copiado aquí: en pantalla táctil no hay Ctrl+V, se pega a mano en un recuadro
+    if (!data && !this.clipboard.length && this.isTouchUI()) {
+      data = await askPaste(readTransfer);
+      if (!data) return;
+    }
+    data ||= { texts: {}, blobs: [], types: [] };
     // Ctrl+F/B: como en Illustrator, justo delante o detrás de lo seleccionado
     return this.pasteData(data, { inPlace, where, anchor: inPlace && this.editor.selection.size ? new Set(this.editor.selection) : null });
   }
@@ -2463,8 +2551,8 @@ class App {
    * Pega lo que traiga el portapapeles, en este orden: archivos vectoriales
    * (SVG, PDF, AI), código SVG (de Illustrator, Inkscape, un navegador o el
    * propio GISDrawer), geometrías GIS en texto (GeoJSON, WKT, tabla de QGIS),
-   * una imagen (captura, «Copiar imagen» del navegador, otro programa) y, si
-   * no hay nada de eso, lo copiado dentro de GISDrawer.
+   * una imagen (captura, «Copiar imagen» del navegador, otro programa), texto
+   * suelto y, si no hay nada de eso, lo copiado dentro de GISDrawer.
    */
   async pasteData(data, { inPlace = false, where = 'front', anchor = null, apiFallback = false } = {}) {
     const { hasSvg, svgFromHtml, svgFromDataUrl, imageSourcesFromHtml, featuresFromText } = await import('./io/clipFormats.js');
@@ -2506,9 +2594,17 @@ class App {
       if (blob?.type === 'image/svg+xml') return this.pasteText(await blob.text(), opts);
       if (blob) return this.pasteImage(blob);
     }
-    // 5. lo copiado en GISDrawer
+    // 5. texto suelto (una nota, un mensaje), si es posterior a lo copiado aquí
+    const words = plain.replace(/\r\n?/g, '\n').trim();
+    if (words && (!this.clipboard.length || this.clipSynced)) {
+      const layer = this.editor.addText(words.slice(0, 5000));
+      if (layer) this.message(`Texto pegado en la capa «${layer.name}»`);
+      return;
+    }
+    // 6. lo copiado en GISDrawer
     if (this.clipboard.length) return this.pasteInternal(inPlace, where, anchor);
     if (imageSourcesFromHtml(html).length) return this.message('La página no deja leer esa imagen: usa clic derecho → «Copiar imagen» y vuelve a pegar.', 8000);
+    if (isPhone()) return this.message('El portapapeles está vacío o no trae dibujo, imagen ni texto.', 5000);
     this.message('El portapapeles no trae dibujo ni imagen. Desde Illustrator: Preferencias → Gestión del portapapeles → «Copiar como: código SVG».', 9000);
   }
 

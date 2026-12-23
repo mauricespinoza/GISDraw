@@ -73,12 +73,17 @@
         <div id="propbar" role="toolbar" aria-label="Propiedades"></div>
         <div id="input-host"></div>
         <button id="btn-north" class="tb icon" data-tip="Volver el norte arriba" aria-label="Volver el norte arriba" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l4 9h-8z"/><path d="M12 21v-6"/><circle cx="12" cy="12" r="9"/></svg></button>
+        <div id="undo-m" role="group" aria-label="Deshacer y rehacer">
+          <button id="btn-undo-m" aria-label="Deshacer"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+          <button id="btn-redo-m" aria-label="Rehacer"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+        </div>
         <div id="contextbar" hidden></div>
         <div id="status" hidden></div>
         <div id="attribution"></div>
         <textarea id="text-editor" hidden></textarea>
       </main>
       <aside id="panel">
+        <button id="panel-grip" type="button" aria-label="Agrandar o achicar el panel"></button>
         <div id="tabs"></div>
         <div id="panel-body"></div>
       </aside>

@@ -6,7 +6,7 @@
  */
 
 import { transformShapes, reflectShapes } from '../src/ops.js';
-import { makeGroup, makeNode, makePath, makeRectPath, makeText, reflectShape, scaleShape, scaleSizes, shapeBBox } from '../src/vector.js';
+import { stretchFactors, makeGroup, makeNode, makePath, makeRectPath, makeText, reflectShape, scaleShape, scaleSizes, shapeBBox } from '../src/vector.js';
 import { defaultStyle } from '../src/style.js';
 import { newDocument, addShapes, History } from '../src/doc.js';
 import { parseCoordText, fromLonLat } from '../src/proj.js';
@@ -144,6 +144,27 @@ const doc = addShapes(base, layerId, [a, b]);
   const c = (s) => { const q = shapeBBox(s); return [q.x + q.w / 2, q.y + q.h / 2, q.w]; };
   ok(c(out[0]).every((v, i) => Math.abs(v - [5, 5, 20][i]) < 1e-9) && c(out[1]).every((v, i) => Math.abs(v - [110, 42, 40][i]) < 1e-9), 'en el lugar: el centro de cada objeto no se mueve y el tamaño se duplica');
   ok(out[0].style.strokeWidth === 2 && out[1].style.strokeWidth === 1, 'en el lugar: el grosor escala también');
+}
+
+{
+  // tiradores: las esquinas conservan la proporción, los lados cambian un solo eje
+  const box = { x: 0, y: 0, w: 200, h: 100 };
+  for (const [k, p] of [['se', [260, -10]], ['ne', [150, 190]], ['nw', [-90, 110]], ['sw', [30, 20]]]) {
+    const f = stretchFactors(box, k, p);
+    ok(f.sx === f.sy && f.sx > 0, `esquina ${k}: misma escala en los dos ejes`);
+  }
+  const se = stretchFactors(box, 'se', [400, -100]);
+  ok(se.sx === 2 && se.anchor.x === 0 && se.anchor.y === 100, 'esquina: el doble en la diagonal, con la opuesta fija');
+  const e = stretchFactors(box, 'e', [300, 77]);
+  ok(e.sx === 1.5 && e.sy === 1 && e.anchor.x === 0, 'lado derecho: solo el ancho');
+  const n = stretchFactors(box, 'n', [77, 50]);
+  ok(n.sx === 1 && n.sy === 0.5 && n.anchor.y === 0, 'lado de arriba: solo el alto');
+  ok(stretchFactors(box, 'e', [300, 0], { uniform: true }).sy === 1.5, 'lado con Mayús: parejo');
+  const c = stretchFactors(box, 'se', [300, -50], { center: true });
+  ok(c.sx === 2 && c.anchor.x === 100 && c.anchor.y === 50, 'con Alt, desde el centro');
+  ok(stretchFactors(box, 'se', [-500, 900]).sx === 0.01, 'una esquina no da vuelta la figura');
+  const line = { x: 0, y: 5, w: 100, h: 0 };
+  ok(stretchFactors(line, 'se', [150, 40]).sx === 1.5 && stretchFactors(line, 'n', [50, 40]).sy === 1, 'línea horizontal: sin saltos en el eje que no tiene');
 }
 
 console.log(`${pass} comprobaciones OK${fail ? `, ${fail} FALLOS` : ''}`);
