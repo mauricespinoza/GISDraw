@@ -1562,7 +1562,7 @@ export class LayoutEditor {
       ),
       this.bgSection(L, g0),
       sec(
-        'Exportar',
+        h('span', { id: 'layout-export' }, 'Exportar'),
         row('Resolución', select({ 150: '150 dpi', 200: '200 dpi', 300: '300 dpi', 400: '400 dpi', 600: '600 dpi', 800: '800 dpi (muy pesado)' }, L.dpi, (x) => this.set({ dpi: Number(x) }))),
         row('Vista previa', select({ auto: 'Automática (sigue a la pantalla)', 96: 'Rápida (96 dpi)', 150: 'Nítida (150 dpi)', 250: 'Alta (250 dpi)', 400: 'Muy alta (400 dpi)', 600: 'Máxima (600 dpi, lenta)' }, String(L.previewDpi || 'auto'), (x) => this.set({ previewDpi: x === 'auto' ? 'auto' : Number(x) }))),
         h(
