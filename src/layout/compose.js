@@ -25,7 +25,7 @@ import { lonLatBBox } from '../raster/dem.js';
 import { paletteDef, paletteStops } from '../raster/hillshade.js';
 import { makeNode, makePath, makePoint, shapeBBox, walkShapes } from '../vector.js';
 import { xmlId } from '../io/illustrator.js';
-import { MAX_ARTBOARD_PT, PT_PER_MM, deviceFont, scaleMarkup } from '../io/aiSvg.js';
+import { MAX_ARTBOARD_PT, PT_PER_MM, deviceFont, scaleMarkup, svgSeal } from '../io/aiSvg.js';
 
 /** mm de página que mide un píxel de pantalla (96 dpi): los mínimos de tamaño de style.js se miden en píxeles. */
 const PX_MM = 25.4 / 96;
@@ -460,16 +460,19 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
 
   // ---- contenido del mapa, capa por capa
   const vectors = [];
+  const saved = []; // capas originales de lo exportado, para volver a abrirlo exacto en GISDrawer
   doc.layers.forEach((l, i) => {
     if (!l.visible) return;
     if (l.kind === 'vector') {
       const ctx = { P, mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: g.W, viewH: g.H, defs, uid: `L${i}_`, flatTol: 0.05, embedImages: true, ai: illustrator };
       const { items, crosses } = illustrator ? framedItems(l.items, ext, f, L.scale) : { items: l.items, crosses: true };
+      if (items.length) saved.push({ ...l, items });
       part(l.name, mapContent(items.map((sh) => shapeToSvg(sh, ctx)).join(''), crosses), { opacity: l.opacity, blend: l.blend, locked: l.locked, map: true });
       vectors.push(l);
     } else {
       const r = rasters.find((x) => x.index === i);
       if (r) {
+        saved.push({ raster: parts.length, name: r.name || l.name, opacity: r.opacity ?? 1, blend: r.blend || 'normal' });
         part(r.name || l.name, mapContent(`<image x="${r2(g.fx)}" y="${r2(g.fy)}" width="${r2(g.fw)}" height="${r2(g.fh)}" preserveAspectRatio="none" href="${r.href}"/>`, false), { opacity: r.opacity ?? 1, blend: r.blend, locked: l.locked, map: true });
       }
     }
@@ -557,8 +560,16 @@ export function composeLayout(doc, L, rasters = [], attribution = '', { transpar
     const H = +(g.H * s).toFixed(3);
     for (const p of parts) p.svg = scaleMarkup(p.svg, s, deviceFont);
     const ptDefs = scaleMarkup(defs.join(''), s, deviceFont);
+    // sin unidad, como los escribe Illustrator (1 unidad = 1 pt): con «pt» un lector que pase por px de 96 por
+    // pulgada lo agrandaría 1,33 veces
+    let svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${ptDefs}</defs>${parts.map(group).join('')}</svg>`;
+    if (bare) {
+      const layers = saved.map((l) => (l.raster != null ? { ...l, raster: parts[l.raster].id } : l));
+      const meta = { app: 'GISDrawer', kind: 'region', v: 1, seal: svgSeal(svg), refScale: doc.refScale, canvas: doc.canvas || null, rect: { x: ext.minX, y: ext.minY, w: ext.maxX - ext.minX, h: ext.maxY - ext.minY }, layers };
+      svg = svg.replace('<defs>', () => `<metadata id="gisdrawer">${esc(JSON.stringify(meta))}</metadata><defs>`);
+    }
     return {
-      svg: `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}pt" height="${H}pt" viewBox="0 0 ${W} ${H}"><defs>${ptDefs}</defs>${parts.map(group).join('')}</svg>`,
+      svg,
       parts,
       defs: ptDefs,
       geometry: g,

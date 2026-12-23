@@ -19,6 +19,7 @@
  * no hay `DOMParser`.
  */
 
+import { svgSeal } from './aiSvg.js';
 import { normalizeRuns } from '../richText.js';
 import { makeGroup, makePath, makeText } from '../vector.js';
 import { defaultStyle } from '../style.js';
@@ -571,6 +572,28 @@ function lengthMm(v) {
  */
 const ILLUSTRATOR_RE = /Adobe Illustrator|data-name=|class="cls-\d|stroke-miterlimit\s*(?::\s*|=\s*["'])10(?![\d.])|id="(?:Layer|Capa|Calque|Ebene|Livello|Camada)_\d+"|<style[^>]*>\s*\.[a-z]{1,2}\s*\{|\bx="0px"\s+y="0px"/;
 
+/**
+ * Lo exportado por GISDrawer lleva dentro sus capas originales: si nadie lo
+ * cambió después, se devuelven con las imágenes del propio SVG (`hrefs`: por
+ * id de la forma, o de la capa si es ráster). null si fue editado en otro
+ * programa: entonces vale lo que se dibuja, no lo guardado.
+ */
+function sealedRegion(root, data, raw) {
+  if (!Array.isArray(data.layers) || !(data.refScale > 0) || data.seal !== svgSeal(raw)) return null;
+  const rasters = new Set(data.layers.map((l) => l.raster).filter(Boolean));
+  const hrefs = {};
+  for (const el of descendants(root)) {
+    if (el.tagName.toLowerCase() !== 'image') continue;
+    for (let p = el; p?.getAttribute; p = p.parentNode) {
+      const id = p.getAttribute('data-id') || (rasters.has(p.getAttribute('id')) ? p.getAttribute('id') : null);
+      if (!id) continue;
+      hrefs[id] = el.getAttribute('xlink:href') || el.getAttribute('href');
+      break;
+    }
+  }
+  return { ...data, hrefs };
+}
+
 /** mm de papel por unidad del SVG. */
 export function unitMmOf(svgEl, text, fallback = null) {
   const vb = (svgEl.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
@@ -589,7 +612,7 @@ const DEFAULT_NAMES = { path: 'Trazado', rect: 'Rectángulo', circle: 'Círculo'
 /**
  * @param {string} text SVG
  * @param {{refScale: number, center?: [number, number], unitMm?: number}} opts
- * @returns {{ shapes, layers: {name, shapes}[], warnings: string[], gisdrawer: object|null }}
+ * @returns {{ shapes, layers: {name, shapes}[], warnings: string[], gisdrawer: object|null, region?: object }}
  *   `shapes`: todo lo importado (grupos conservados), en coordenadas de mundo,
  *   centrado en `center`. `layers`: lo mismo repartido por capa de primer
  *   nivel. `gisdrawer`: si el SVG lo copió GISDrawer, sus formas originales.
@@ -607,7 +630,10 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
     if (el.tagName.toLowerCase().replace(/^svg:/, '') === 'metadata' && el.getAttribute('id') === 'gisdrawer') {
       try {
         const data = JSON.parse(el.textContent);
-        if (data?.app === 'GISDrawer' && Array.isArray(data.shapes)) return { shapes: [], layers: [], warnings: [], gisdrawer: data };
+        if (data?.app === 'GISDrawer' && data.kind === 'region') {
+          const region = sealedRegion(root, data, raw);
+          if (region) return { shapes: [], layers: [], warnings: [], gisdrawer: null, region };
+        } else if (data?.app === 'GISDrawer' && Array.isArray(data.shapes)) return { shapes: [], layers: [], warnings: [], gisdrawer: data };
       } catch {
         /* metadatos ilegibles: se importa como SVG común */
       }
@@ -686,6 +712,7 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
           if (v2.length === 4 && w > 0 && hh > 0) M = mul(M, [w / v2[2], 0, 0, hh / v2[3], -v2[0] * (w / v2[2]), -v2[1] * (hh / v2[3])]);
         }
         for (const c of el.children) for (const q of walk(c, M, cs, op)) out.push(q);
+        out = mergeTextHalos(out);
         const name = el.getAttribute('data-name') || (el.getAttribute('id') || '').replace(/_/g, ' ') || null;
         out = withClip(el, out, M, cs);
         if (out.length > 1 || (out.length === 1 && name)) {
@@ -733,7 +760,7 @@ export function importSvg(text, { refScale = 25000, center = [0, 0], unitMm = nu
         return withClip(el, out, M, cs);
       }
       case 'text':
-        out = textShapes(el, M, cs, op, k, computed);
+        out = [...el.children].some(isTextPath) ? pathText(el, M, cs, op, k, computed, byId) : textShapes(el, M, cs, op, k, computed);
         return withClip(el, out, M, cs);
       case 'image': {
         // imagen incrustada (data:…) → capa de imagen; vinculada (archivo aparte) → aviso con su nombre
@@ -1122,6 +1149,74 @@ function measureLine(text, fs, family, bold, italic) {
   return text.length * fs * (bold ? 0.58 : 0.53);
 }
 
+const famList = (v) => String(v ?? 'Helvetica').replace(/['"]/g, '').split(',').map((q) => q.trim()).filter(Boolean);
+
+/**
+ * Familia de una lista `font-family`. Manda la primera, que es con la que se
+ * dibuja; Illustrator pone antes el nombre PostScript de la variante
+ * («Arial-BoldMT, Arial»), y entonces la familia es la que sigue.
+ */
+function familyOf(list) {
+  const std = 'Helvetica, Arial, sans-serif';
+  const names = list.filter((n) => !/^(sans-serif|serif|monospace|cursive|fantasy|system-ui)$/i.test(n));
+  if (!names.length) return /^serif/i.test(list[0] || '') ? "'Times New Roman', Times, serif" : /^mono/i.test(list[0] || '') ? "'Courier New', monospace" : std;
+  const norm = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, '');
+  let name = names[0];
+  if (names[1] && norm(name) !== norm(names[1]) && norm(name).startsWith(norm(names[1]))) name = names[1];
+  else if (/^(Arial|TimesNewRoman|CourierNew|Helvetica|Georgia|Calibri)(PS)?(MT)?(-\w+)?$/.test(name)) name = name.replace(/(PS)?(MT)?(-\w+)?$/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+  if (/^(arial|helvetica)$/i.test(name)) return std;
+  if (/^times( new roman)?$/i.test(name)) return "'Times New Roman', Times, serif";
+  if (/^courier( new)?$/i.test(name)) return "'Courier New', monospace";
+  return `${/\s/.test(name) ? `'${name}'` : name}, ${std}`;
+}
+
+/** Texto con halo dibujado como dos textos iguales (uno con trazo debajo): vuelve a ser uno solo. */
+function mergeTextHalos(shapes) {
+  const out = [];
+  for (const s of shapes) {
+    const p = out[out.length - 1];
+    if (s.type === 'text' && !s.halo && p?.type === 'text' && p.halo && p.text === s.text && p.fontSize === s.fontSize && p.rotation === s.rotation && Math.hypot(p.x - s.x, p.y - s.y) < 1e-3) {
+      out[out.length - 1] = { ...s, halo: true, haloColor: p.haloColor, haloWidth: p.haloWidth, ...(p.style.opacity < s.style.opacity ? { haloOpacity: +(p.style.opacity / s.style.opacity).toFixed(3) } : {}) };
+    } else out.push(s);
+  }
+  return out;
+}
+
+const isTextPath = (c) => c.tagName.toLowerCase().replace(/^svg:/, '') === 'textpath';
+
+/** Texto sobre un trazado: GISDrawer no tiene textos curvos, queda recto, en su lugar y con la inclinación del trazado. */
+function pathText(el, M, cs, op, k, computed, byId) {
+  const tp = [...el.children].find(isTextPath);
+  const d = byId.get((tp.getAttribute('href') || tp.getAttribute('xlink:href') || '').replace(/^#/, ''))?.getAttribute('d');
+  const pts = d ? (parsePathD(d, ID)[0]?.nodes || []).map((n) => [n.x, n.y]) : [];
+  if (pts.length < 2) return [];
+  const st = { ...cs, ...computed(tp, cs) };
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const total = cum[cum.length - 1];
+  const at = (s) => {
+    let i = 1;
+    while (i < pts.length - 1 && cum[i] < s) i++;
+    const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+    return [pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1])];
+  };
+  const so = String(tp.getAttribute('startOffset') || '0');
+  const s0 = Math.min(total, Math.max(0, so.endsWith('%') ? (parseFloat(so) / 100) * total : parseFloat(so) || 0));
+  const w = measureLine(tp.textContent, parseFloat(st['font-size']) || 16, familyOf(famList(st['font-family'])), false, false);
+  const a = { start: 0, middle: 0.5, end: 1 }[st['text-anchor']] ?? 0;
+  const p = at(Math.max(0, s0 - a * w));
+  const q = at(Math.min(total, s0 + (1 - a) * w));
+  const ang = Math.atan2(q[1] - p[1], q[0] - p[0]);
+  const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  const flat = {
+    childNodes: tp.childNodes,
+    hasAttribute: (n) => n === 'x' || n === 'y',
+    getAttribute: (n) => (n === 'x' ? '0' : n === 'y' ? el.getAttribute('dy') || '0' : null),
+  };
+  const R = [Math.cos(ang), Math.sin(ang), -Math.sin(ang), Math.cos(ang), mid[0], mid[1]];
+  return textShapes(flat, mul(M, R), { ...st, 'text-anchor': 'middle' }, op, k, computed);
+}
+
 /**
  * <text> con sus <tspan>: una línea por cada cambio de `y`, como en
  * Illustrator. Cada renglón guarda su `x` y su `text-anchor`: Illustrator no
@@ -1133,6 +1228,18 @@ function textShapes(el, M, cs, opacity, kMm, computed) {
   const lines = [];
   let line = null;
   let curY = null;
+  // renglón partido en trozos con su propia x (texto justificado, kerning): hay un espacio donde queda un hueco
+  const jump = (x, st) => {
+    const fs = parseFloat(st['font-size']) || 16;
+    const bold = /^(bold|[6-9]00)$/.test(String(st['font-weight'] ?? ''));
+    const w = measureLine(line.chunk, fs, familyOf(famList(st['font-family'])), bold, /italic|oblique/.test(st['font-style'] || '')) + (parseFloat(st['letter-spacing']) || 0) * line.chunk.length;
+    if (/\S$/.test(line.text) && (st['text-anchor'] || 'start') === 'start' && x - (line.cx + w) > 0.12 * fs) {
+      line.text += ' ';
+      line.segs.push({ t: ' ', style: st });
+    }
+    line.cx = x;
+    line.chunk = '';
+  };
   const x0 = parseFloat(el.getAttribute('x')) || 0;
   const y0 = parseFloat(el.getAttribute('y')) || 0;
   const visit = (node, style, inheritedX, inheritedY) => {
@@ -1141,10 +1248,11 @@ function textShapes(el, M, cs, opacity, kMm, computed) {
         const t = c.textContent.replace(/[\r\n\t]+/g, ' ');
         if (!t.trim() && !line) continue;
         if (!line) {
-          line = { text: '', style, segs: [], x: inheritedX ?? x0, y: inheritedY ?? curY ?? y0, anchor: style['text-anchor'] };
+          line = { text: '', style, segs: [], x: inheritedX ?? x0, y: inheritedY ?? curY ?? y0, anchor: style['text-anchor'], cx: inheritedX ?? x0, chunk: '' };
           lines.push(line);
         }
         line.text += t;
+        line.chunk += t;
         line.segs.push({ t, style });
       } else if (c.nodeType === 1 && c.tagName.toLowerCase().replace(/^svg:/, '') === 'tspan') {
         const st = computed(c, style);
@@ -1153,10 +1261,11 @@ function textShapes(el, M, cs, opacity, kMm, computed) {
         const dy = parseFloat(c.getAttribute('dy')) || 0;
         const yy = (y ?? curY ?? 0) + dy;
         if (curY == null || Math.abs(yy - curY) > 1e-6) {
-          line = { text: '', style: st, segs: [], x: x ?? x0, y: yy, anchor: st['text-anchor'] };
+          line = { text: '', style: st, segs: [], x: x ?? x0, y: yy, anchor: st['text-anchor'], cx: x ?? x0, chunk: '' };
           lines.push(line);
           curY = yy;
-        } else if (line && !line.text.trim() && c.hasAttribute('x')) line.x = x;
+        } else if (line && !line.text.trim() && c.hasAttribute('x')) line.x = line.cx = x;
+        else if (line && c.hasAttribute('x')) jump(x, st);
         visit(c, st, x, yy);
       }
     }
@@ -1167,9 +1276,8 @@ function textShapes(el, M, cs, opacity, kMm, computed) {
   if (!keep.length) return [];
   const st0 = keep[0].segs[0]?.style || keep[0].style || cs;
   const fsU = parseFloat(st0['font-size'] ?? cs['font-size'] ?? 16) || 16;
-  const fam = String(st0['font-family'] ?? cs['font-family'] ?? 'Helvetica').replace(/['"]/g, '').split(',').map((q) => q.trim()).filter(Boolean);
-  const famName = fam[fam.length - 1] || 'Helvetica';
-  const family = `${/\s/.test(famName) ? `'${famName}'` : famName}, Helvetica, Arial, sans-serif`;
+  const fam = famList(st0['font-family'] ?? cs['font-family']);
+  const family = familyOf(fam);
   const isBold = (st) => {
     const w = String(st['font-weight'] ?? cs['font-weight'] ?? '400');
     return w === 'bold' || Number(w) >= 600 || /bold|black|heavy/i.test(String(st['font-family'] ?? ''));
