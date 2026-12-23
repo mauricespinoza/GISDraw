@@ -70,7 +70,7 @@ const jsStr = (s) => JSON.stringify(String(s)).replace(/[\u007f-￿]/g, (c) => `
 export function partSvg(part, layout) {
   // `layout.pt`: ya viene en puntos (composeLayout con `illustrator`)
   const { W, H } = layout.pt || layout.geometry;
-  const u = layout.pt ? 'pt' : 'mm';
+  const u = layout.pt ? '' : 'mm'; // en puntos va sin unidad, como los SVG de Illustrator
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}${u}" height="${H}${u}" viewBox="0 0 ${W} ${H}"><defs>${layout.defs}</defs><rect id="gd_marco" x="0" y="0" width="${W}" height="${H}" fill="none" stroke="none"/>${part.svg}</svg>`;
 }

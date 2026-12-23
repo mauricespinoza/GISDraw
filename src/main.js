@@ -19,7 +19,7 @@ import { askChoice, askConfirm, askForm, askText } from './ui/dialog.js';
 import { DASHES, defaultStyle, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
-import { makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
+import { cloneShape, mapPoints, makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, saveLocal, setExportHook, pickFiles, isAppleTouch, looksLikeProject, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
@@ -2552,6 +2552,7 @@ class App {
     const { importSvg } = await import('./io/svgImport.js');
     const doc = this.history.doc;
     const r = importSvg(text, { refScale: doc.refScale, center: [this.view.cx, this.view.cy], unitMm });
+    if (r.region) return this.openRegion(r.region);
     if (r.gisdrawer) {
       this.clipboard = r.gisdrawer.shapes;
       this.pasteN = 0;
@@ -3046,6 +3047,7 @@ class App {
     const doc0 = this.history.doc;
     const { importSvg } = await import('./io/svgImport.js');
     const r = importSvg(new TextDecoder().decode(buf), { refScale: doc0.refScale, center: [this.view.cx, this.view.cy] });
+    if (r.region) return this.openRegion(r.region, f.name);
     if (r.gisdrawer) {
       this.clipboard = r.gisdrawer.shapes;
       return this.pasteInternal(true);
@@ -3102,6 +3104,77 @@ class App {
       if (box) this.view.fit(box);
     } else this.zoomToShapes(all);
     this.message(`${all.length} objeto(s) en ${r.layers.length} capa(s)${nImg ? ` y ${nImg} imagen(es)` : ''} desde ${f.name}${r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''}`, r.warnings.length ? 12000 : 6000);
+  }
+
+  /**
+   * SVG exportado por GISDrawer y sin cambios: vuelven sus capas y objetos
+   * originales (textos, tramas, halos, ornamentos, etiquetas), en su lugar, y
+   * la vista queda en el mismo encuadre. En un proyecto vacío toma también la
+   * escala de referencia y la hoja; en uno con dibujo a otra escala, la
+   * geometría se ajusta para conservar el tamaño en papel.
+   */
+  async openRegion(region, fileName = 'el SVG') {
+    let doc = this.history.doc;
+    const empty = !doc.layers.some((l) => (l.kind === 'vector' ? l.items.length : l.kind === 'image'));
+    let rect = region.rect;
+    let f = null;
+    if (empty) doc = { ...doc, refScale: region.refScale, ...(region.canvas ? { canvas: normalizeCanvas(region.canvas) } : {}) };
+    else if (this.mode !== 'gis' && doc.refScale !== region.refScale) {
+      const k = doc.refScale / region.refScale;
+      const cx = rect.x + rect.w / 2;
+      const cy = rect.y + rect.h / 2;
+      f = (p) => ({ x: cx + (p.x - cx) * k, y: cy + (p.y - cy) * k });
+      rect = { x: cx - (rect.w * k) / 2, y: cy - (rect.h * k) / 2, w: rect.w * k, h: rect.h * k };
+    }
+    const blobOf = async (href) => (await fetch(href)).blob();
+    const added = [];
+    const files = new Map(); // archivo original → copia en este proyecto
+    let n = 0;
+    for (const { id: _id, group: _group, raster, items, ...rest } of region.layers) {
+      if (raster) {
+        if (!region.hrefs[raster]) continue;
+        const blob = await blobOf(region.hrefs[raster]);
+        const fileId = newId('F');
+        const bounds = [rect.x, rect.y, rect.x + rect.w, rect.y + rect.h];
+        const [x0, y0, x1, y1] = bounds;
+        imageFiles.set(fileId, { bitmap: await createImageBitmap(blob), x0, y0, x1, y1 });
+        await saveFile(fileId, { kind: 'image', name: rest.name, format: 'bitmap', mime: blob.type, buffer: await blob.arrayBuffer(), bounds });
+        added.push(makeRasterLayer('image', rest.name, { fileId, bounds }, { opacity: rest.opacity, blend: rest.blend }));
+        continue;
+      }
+      const offsets = {};
+      const out = [];
+      for (const item of items) {
+        const c = cloneShape(item);
+        if (rest.labels?.offsets?.[item.id]) offsets[c.id] = rest.labels.offsets[item.id];
+        // imágenes dentro de la capa: su archivo viene en el SVG
+        const from = [];
+        walkShapes([item], (s) => from.push(s));
+        let i = 0;
+        const pics = [];
+        walkShapes([c], (s) => pics.push([s, from[i++]]));
+        for (const [s, old] of pics) {
+          if (s.type !== 'image' || !region.hrefs[old.id]) continue;
+          if (!files.has(old.fileId)) {
+            const blob = await blobOf(region.hrefs[old.id]);
+            const fileId = newId('F');
+            const rec = { kind: 'image', name: s.name || 'Imagen', format: 'bitmap', mime: blob.type, buffer: await blob.arrayBuffer(), bounds: [0, 0, 1, 1] };
+            await saveFile(fileId, rec);
+            await this.registerImageHref(fileId, rec);
+            files.set(old.fileId, fileId);
+          }
+          s.fileId = files.get(old.fileId);
+        }
+        out.push(f ? mapPoints(c, f) : c);
+      }
+      n += out.length;
+      added.push(makeVectorLayer(rest.name, { ...rest, items: out, ...(rest.labels ? { labels: { ...rest.labels, offsets } } : {}) }));
+    }
+    if (!added.length) return this.message(`${fileName} no trae objetos`, 6000);
+    const active = [...added].reverse().find((l) => l.kind === 'vector');
+    this.history.commit({ ...doc, layers: [...doc.layers, ...added], ...(active ? { activeLayerId: active.id } : {}) });
+    this.view.fit(rect, 0);
+    this.message(`${n} objeto(s) en ${added.length} capa(s) desde ${fileName}, tal como se exportaron`, 6000);
   }
 
   /**

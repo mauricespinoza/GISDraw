@@ -713,6 +713,9 @@ Inkscape) se pega como dibujo.
   puntas de flecha van como trazados, las imágenes con su proporción y los
   textos con la fuente que se ve en pantalla (`src/io/aiSvg.js`). Si pasa del
   máximo de Illustrator (16383 pt), todo se reduce en la misma proporción.
+  Lleva dentro (`<metadata>`) las capas originales: al importarlo de nuevo en
+  GISDrawer vuelve idéntico y en el mismo encuadre. Si otro programa lo
+  modificó (la huella no calza), se importa lo dibujado.
 - *Exportar con capas*: Layout → «Illustrator con capas (.jsx)». En
   Illustrator, Archivo → Scripts → Otro script… y elegir el archivo: crea un
   documento del tamaño de la lámina con una capa de Illustrator por cada capa

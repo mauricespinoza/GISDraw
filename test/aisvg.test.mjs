@@ -5,7 +5,7 @@
  *   node test/aisvg.test.mjs
  */
 import { drawnFont, dataUriSize, scaleMarkup, scalePathD, scaleTransform } from '../src/io/aiSvg.js';
-import { parseXml } from '../src/io/svgImport.js';
+import { importSvg, parseXml } from '../src/io/svgImport.js';
 import { illustratorJsx } from '../src/io/illustrator.js';
 import { composeLayout, defaultLayout } from '../src/layout/compose.js';
 import { defaultStyle, defaultTextStyle, imageHrefs } from '../src/style.js';
@@ -32,7 +32,8 @@ ok(scaleTransform('translate(1 2) rotate(30 4 5) scale(3) matrix(1 0 0 1 6 7)', 
 }
 /* -------------------------------------------------------------------- fuentes */
 const HEL = 'Helvetica, Arial, sans-serif';
-ok(drawnFont(HEL, () => true) === 'Arial, Helvetica, sans-serif' && drawnFont(HEL, () => true, true) === HEL, 'Helvetica es Arial fuera de Mac');
+ok(drawnFont(HEL, () => true) === 'Arial, Helvetica, sans-serif', 'Helvetica sale como Arial, su gemela en Windows y Mac');
+ok(scaleMarkup('<text font-family="F" font-weight="700"><tspan font-style="italic">a</tspan></text>', 1, () => 'Arial, Helvetica') === '<text font-family="Arial-BoldMT, Arial, Helvetica" font-weight="700"><tspan font-style="italic" font-family="Arial-BoldItalicMT, Arial, Helvetica">a</tspan></text>', 'nombre PostScript de cada variante');
 ok(drawnFont("'Gill Sans', 'Gill Sans MT', Calibri, sans-serif", (n) => n === 'Calibri').startsWith('Calibri, '), 'la primera instalada');
 ok(drawnFont('Futura, serif', () => false).startsWith("'Times New Roman'"), 'ninguna instalada: la genérica');
 
@@ -53,7 +54,7 @@ doc = addShapes(doc, doc.activeLayerId, [arrow, text, poly, image, out1]);
 const region = (d, W = 100, H = 100, opts = {}) =>
   composeLayout(d, { ...defaultLayout(d), pageMm: [W, H], margin: 0, title: '', grid: 'none', north: false, scalebar: false, scalenum: false, legend: false, showInfo: false, frame: { x: 0, y: 0, w: W, h: H }, scale: 1000, center: [W / 2, H / 2], symbolScale: 'paper' }, [], '', { bare: true, transparent: true, illustrator: true, ...opts });
 const r = region(doc);
-ok(/width="283.465pt" height="283.465pt" viewBox="0 0 283.465 283.465"/.test(r.svg), '100 mm = 283,465 pt, 1 unidad = 1 pt');
+ok(/width="283.465" height="283.465" viewBox="0 0 283.465 283.465"/.test(r.svg), '100 mm = 283,465 pt, 1 unidad = 1 pt');
 ok(r.svg.includes('font-size="9"') && r.svg.includes('stroke-width="1.417"'), '9 pt son 9 pt y 0,5 mm son 1,417 pt');
 ok(!r.svg.includes(out1.id) && r.svg.includes(arrow.id), 'lo de fuera del encuadre no va');
 ok(!r.svg.includes('clip-path="url(#frame)"') && region(doc, 30, 100).svg.includes('clip-path="url(#frame)"'), 'máscara solo si algo cruza el borde');
@@ -88,6 +89,33 @@ ok(huge.pt.W <= 16383 && Math.abs(huge.pt.W / huge.pt.H - 2) < 1e-3 && Math.abs(
 ok(illustratorJsx(r).includes('283.465 * U') && illustratorJsx(r).includes('var U = 1;'), 'script en puntos');
 // la salida normal (PDF, imagen, vista previa) no cambia
 ok(/<marker/.test(region(doc, 100, 100, { illustrator: false }).svg), 'sin `illustrator` sigue en mm con marcadores');
+
+/* ------------------------------------------------------------- ida y vuelta */
+{
+  let d = { ...newDocument(), refScale: 1000 };
+  const just = { ...makeText(10, 60, 'Un texto justificado que ocupa varias líneas del cuadro', defaultTextStyle(), 10), boxWidth: 40, align: 'justify', halo: true, haloColor: '#ffff00', haloWidth: 0.4 };
+  d = addShapes(d, d.activeLayerId, [just, box(60, 60, 20, 10, { pattern: 'granite' })]);
+  const { svg } = region(d);
+  const same = importSvg(svg, { refScale: 1000 });
+  ok(same.region?.refScale === 1000 && JSON.stringify(same.region.layers.at(-1).items[0]) === JSON.stringify(just), 'sin cambios: vuelven los objetos originales');
+  ok(!!importSvg(svg.replace(/\n/g, '\r\n'), {}).region, 'los fines de línea no cuentan como cambio');
+  // editado en otro programa: manda lo dibujado
+  const ed = importSvg(svg.replace('</svg>', '<path d="M0 0L9 9"/></svg>'), { refScale: 1000 });
+  const texts = [];
+  const visit = (q) => (q.type === 'group' ? q.children.forEach(visit) : q.type === 'text' && texts.push(q));
+  ed.shapes.forEach(visit);
+  ok(!ed.region && texts.length === 1, `editado: un solo texto (${texts.length})`);
+  const t = texts[0];
+  ok(t.fontSize === 10 && t.text.replace(/\n/g, ' ') === just.text && t.halo && Math.abs(t.haloWidth - 0.4) < 0.01 && t.fontFamily === HEL, `editado: tamaño, espacios, halo y fuente (${t.fontSize} · ${t.text} · ${t.haloWidth} · ${t.fontFamily})`);
+}
+{
+  const im = (body) => importSvg(`<svg viewBox="0 0 200 100" data-name="x"><defs><path id="p" d="M0 0L100 100"/></defs>${body}</svg>`, { refScale: 1000 }).shapes[0];
+  ok(im('<text font-family="MyriadPro-Bold, \'Myriad Pro\'" font-size="12">a</text>').fontFamily.startsWith("'Myriad Pro',"), 'familia tras el nombre PostScript');
+  ok(im('<text font-family="Georgia, serif" font-size="12">a</text>').fontFamily.startsWith('Georgia,'), 'manda la primera de la lista');
+  ok(im('<text font-size="10"><tspan x="0" y="0">Fo</tspan><tspan x="11" y="0">rma</tspan></text>').text === 'Forma', 'kerning: sin espacio inventado');
+  const tp = im('<text font-size="10"><textPath xlink:href="#p" startOffset="50%" text-anchor="middle">Río</textPath></text>');
+  ok(tp?.text === 'Río' && tp.rotation === 45 && tp.fontSize === 10, 'texto sobre trazado: recto e inclinado');
+}
 
 console.log(`aisvg: ${pass} ok, ${fail} fallas`);
 process.exit(fail ? 1 : 0);

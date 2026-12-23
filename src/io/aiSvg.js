@@ -50,11 +50,12 @@ const LENGTHS = new Set([
  * Marcado SVG con todas sus medidas multiplicadas por `k`, sin transformarlo.
  * Recorre las etiquetas a mano (no con una expresión regular): las imágenes
  * incrustadas son atributos de varios MB.
- * @param {(family: string) => string} [font] traduce cada `font-family`
+ * @param {(family: string) => string} [font] traduce cada `font-family` (y se escribe como lo hace Illustrator)
  */
 export function scaleMarkup(s, k, font = null) {
   const out = [];
   let i = 0;
+  let text = null; // fuente del último <text>, que heredan sus <tspan>
   for (;;) {
     const a = s.indexOf('<', i);
     if (a < 0) {
@@ -87,6 +88,17 @@ export function scaleMarkup(s, k, font = null) {
     const gradient = name === 'linearGradient' || name === 'radialGradient';
     // un degradado sin userSpaceOnUse va en fracciones de su caja: no se escala
     const own = !gradient || attrs.some(([n, v]) => n === 'gradientUnits' && v === 'userSpaceOnUse');
+    if (font && (name === 'text' || name === 'tspan')) {
+      const get = (n) => attrs.find((q) => q[0] === n)?.[1];
+      const face = { family: get('font-family') ? font(get('font-family')) : text?.family, weight: get('font-weight') ?? (name === 'tspan' ? text?.weight : null), style: get('font-style') ?? (name === 'tspan' ? text?.style : null) };
+      if (name === 'text') text = face;
+      const own = attrs.find((q) => q[0] === 'font-family');
+      if (face.family && (own || get('font-weight') || get('font-style'))) {
+        const v = illustratorFamily(face.family, Number(face.weight) >= 600 || face.weight === 'bold', face.style === 'italic');
+        if (own) own[1] = v;
+        else attrs.push(['font-family', v]);
+      }
+    }
     out.push('<', name);
     for (const [n, v] of attrs) {
       let key = n;
@@ -94,7 +106,6 @@ export function scaleMarkup(s, k, font = null) {
       if (n === 'href') key = 'xlink:href';
       else if (n === 'd') val = scalePathD(v, k);
       else if (n === 'transform' || (n === 'gradientTransform' && own)) val = scaleTransform(v, k);
-      else if (n === 'font-family' && font) val = font(v);
       else if (LENGTHS.has(n) && own && !v.includes('%')) val = v.replace(NUM, (x) => String(r3(Number(x) * k)));
       out.push(' ', key, '="', val, '"');
     }
@@ -138,7 +149,10 @@ export function dataUriSize(uri) {
 /* ---------------------------------------------------------------- fuentes */
 
 const GENERIC = { 'sans-serif': 'Arial', serif: 'Times New Roman', monospace: 'Courier New', 'system-ui': 'Arial', cursive: '', fantasy: '' };
-/** Nombres que fuera de Mac son un alias del navegador, no una fuente instalada: Illustrator no los encuentra. */
+/**
+ * Fuentes que solo trae Mac (en Windows el navegador las reemplaza sin avisar) y su gemela, con los mismos
+ * anchos de letra, que traen los dos: el archivo se ve igual lo abra quien lo abra.
+ */
 const ALIAS = { helvetica: 'Arial', times: 'Times New Roman', courier: 'Courier New' };
 
 /**
@@ -146,20 +160,48 @@ const ALIAS = { helvetica: 'Arial', times: 'Times New Roman', courier: 'Courier 
  * Illustrator no recorre la lista como un navegador: si no tiene la primera
  * la cambia por otra, de otro ancho, y los textos quedan más largos o cortos.
  * @param {(name: string) => boolean} installed ¿está instalada?
- * @param {boolean} mac Mac trae Helvetica, Times y Courier de verdad
  */
-export function drawnFont(list, installed, mac = false) {
+export function drawnFont(list, installed) {
   const names = String(list).replace(/&quot;/g, '"').split(',').map((n) => n.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
   let hit = '';
   for (const n of names) {
     const g = GENERIC[n.toLowerCase()];
     if (g !== undefined) hit = g;
-    else if (installed(n)) hit = (!mac && ALIAS[n.toLowerCase()]) || n;
+    else if (installed(n)) hit = ALIAS[n.toLowerCase()] || n;
     if (hit) break;
   }
   if (!hit) return list;
   const quote = (n) => (/^[A-Za-z-]+$/.test(n) ? n : `'${n}'`);
   return [hit, ...names.filter((n) => n.toLowerCase() !== hit.toLowerCase())].map(quote).join(', ');
+}
+
+/** Nombres PostScript [normal, negrita, cursiva, negrita cursiva]: con ellos identifica Illustrator una fuente. */
+const PS_NAMES = {
+  arial: ['ArialMT', 'Arial-BoldMT', 'Arial-ItalicMT', 'Arial-BoldItalicMT'],
+  'times new roman': ['TimesNewRomanPSMT', 'TimesNewRomanPS-BoldMT', 'TimesNewRomanPS-ItalicMT', 'TimesNewRomanPS-BoldItalicMT'],
+  'courier new': ['CourierNewPSMT', 'CourierNewPS-BoldMT', 'CourierNewPS-ItalicMT', 'CourierNewPS-BoldItalicMT'],
+  georgia: ['Georgia', 'Georgia-Bold', 'Georgia-Italic', 'Georgia-BoldItalic'],
+  calibri: ['Calibri', 'Calibri-Bold', 'Calibri-Italic', 'Calibri-BoldItalic'],
+  'trebuchet ms': ['TrebuchetMS', 'TrebuchetMS-Bold', 'TrebuchetMS-Italic', 'Trebuchet-BoldItalic'],
+};
+
+/** `font-family` como lo escribe Illustrator: nombre PostScript de la variante y nombre de la familia. */
+export function illustratorFamily(list, bold = false, italic = false) {
+  const names = String(list).split(',').map((n) => n.trim());
+  const ps = PS_NAMES[names[0].replace(/^'|'$/g, '').toLowerCase()]?.[(bold ? 1 : 0) + (italic ? 2 : 0)];
+  return ps && ps !== names[0] ? [ps, ...names].join(', ') : names.join(', ');
+}
+
+/* ------------------------------------------------- volver a abrir en GISDrawer */
+
+const META_RE = /<metadata id="gisdrawer">[\s\S]*?<\/metadata>/;
+
+/** Huella del SVG sin su <metadata>: dice si otro programa lo cambió. */
+export function svgSeal(svg) {
+  const s = String(svg).replace(META_RE, '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return `${s.length.toString(36)}-${(h >>> 0).toString(36)}`;
 }
 
 const fontCache = new Map();
@@ -174,7 +216,7 @@ export function deviceFont(list) {
     return ctx.measureText('mmMWwlli10ñQ@').width;
   };
   const installed = (n) => ['monospace', 'serif'].some((g) => width(`"${n}", ${g}`) !== width(g));
-  const res = drawnFont(list, installed, /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
+  const res = drawnFont(list, installed);
   fontCache.set(list, res);
   return res;
 }
