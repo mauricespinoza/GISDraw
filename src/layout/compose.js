@@ -17,6 +17,7 @@
  * calcularlas es asíncrono; esto es solo composición.
  */
 
+import { t as tr } from '../i18n/index.js';
 import { fromLonLat, toLonLat, formatDMSShort } from '../proj.js';
 import { defaultStyle, esc, shapeToSvg, textToSvg } from '../style.js';
 import { renderLabels, labelText, hasLabelSource } from '../labels.js';
@@ -901,7 +902,7 @@ export function elevationLegend(doc, rasters = []) {
 
 /** Caja de la barra de elevación (para su fondo). */
 function elevBarBox(L, x, y) {
-  const title = String(L.elevbarTitle ?? 'Elevación (m s.n.m.)');
+  const title = tr(String(L.elevbarTitle ?? 'Elevación (m s.n.m.)'));
   return { x: x + 0.5, y: y + 0.5, w: Math.max(22, title.length * 1.45 + 2), h: 36 };
 }
 
@@ -909,7 +910,7 @@ function elevBarBox(L, x, y) {
 export function elevBarSvg(L, elev, x, y, font) {
   const bw = 5;
   const bh = 28;
-  const title = esc(L.elevbarTitle ?? 'Elevación (m s.n.m.)');
+  const title = esc(tr(L.elevbarTitle ?? 'Elevación (m s.n.m.)'));
   const fmt = (v) => fmtThousands(Math.round(v));
   const tx = x + 2;
   const by = y + 6;
@@ -948,7 +949,7 @@ export function scaleBarSvg(L, x, y, maxW, font) {
 
 /** Escala numérica («Escala 1:25.000»), centrada en `cx`. */
 export function scaleNumSvg(L, cx, y, font) {
-  return `<g><text x="${r2(cx)}" y="${r2(y)}" font-family="${font}" font-size="2.8" text-anchor="middle">Escala 1:${fmtThousands(L.scale).replace(/ /g, '.')}</text></g>`;
+  return `<g><text x="${r2(cx)}" y="${r2(y)}" font-family="${font}" font-size="2.8" text-anchor="middle">${tr('Escala')} 1:${fmtThousands(L.scale).replace(/ /g, '.')}</text></g>`;
 }
 
 function infoSvg(L, x, y, w, rot, attribution, font) {
@@ -1010,7 +1011,7 @@ export function legendEntries(vectors) {
 }
 
 function legendSvg(doc, vectors, L, x, y, w, maxY, font, f = 1, ai = false) {
-  const out = [`<text x="${r2(x)}" y="${r2(y + 4)}" font-family="${font}" font-size="3.6" font-weight="700">${esc(L.legendTitle || 'Leyenda')}</text>`];
+  const out = [`<text x="${r2(x)}" y="${r2(y + 4)}" font-family="${font}" font-size="3.6" font-weight="700">${esc(tr(L.legendTitle || 'Leyenda'))}</text>`];
   let yy = y + 9;
   // las muestras llevan el mismo factor que el mapa, para que se lean igual
   const ctx = { P: (a, b) => [a, b], mmToPx: f, ptToPx: 0.352778 * f, pxUnit: PX_MM, viewW: 1000, viewH: 1000, defs: [], uid: 'leg_', flatTol: 0.05, ai };

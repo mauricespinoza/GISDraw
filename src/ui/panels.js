@@ -91,8 +91,11 @@ export const FONTS = {
 const HIGHLIGHTS = ['#fde047', '#fdba74', '#fca5a5', '#f9a8d4', '#d8b4fe', '#93c5fd', '#67e8f9', '#86efac', '#bef264', '#d6d3d1'];
 
 /** Nombre de capa o grupo, con fondo de color si está resaltado. */
+/** Nombres que pone la app (se traducen); los del usuario, nunca. */
+const DEFAULT_NAME = /^(Dibujo|(Capa|Grupo|Imagen)( \d+)?|Mapa base\b.*|Nombres\b.*|Relieve\b.*)$/;
+
 function hlName(name, c) {
-  return h('span', { class: `lname${c ? ' hl' : ''}`, style: c ? `--hl:${c}` : null }, name);
+  return h('span', { 'data-no-i18n': !DEFAULT_NAME.test(name), class: `lname${c ? ' hl' : ''}`, style: c ? `--hl:${c}` : null }, name);
 }
 
 /** Muestras de color para resaltar (más una a elección y «ninguno»). */
@@ -276,7 +279,7 @@ export class Panels {
       : h('p', { class: 'hint' }, 'Marca varias capas con su casilla para agruparlas o eliminarlas juntas.');
     const add = h(
       'div',
-      { class: `grid-btns${app.mode === 'gis' ? ' four' : ' one'}` },
+      { class: `grid-btns${app.mode === 'gis' ? ' two' : ' one'}` },
       tip(btn('+ Capa', () => {
         const l = makeVectorLayer(`Capa ${doc.layers.filter((x) => x.kind === 'vector').length + 1}`);
         app.history.commit(addLayer(this.doc, l, this.doc.activeLayerId));
@@ -309,10 +312,10 @@ export class Panels {
     const all = h(
       'div',
       { class: 'grid-btns two' },
-      tip(btn('Show all', () => setAll('visible', true, 'Todas las capas ya están visibles')), 'Mostrar todas las capas'),
-      tip(btn('Hide all', () => setAll('visible', false, 'Todas las capas ya están ocultas')), 'Ocultar todas las capas'),
-      tip(btn('Lock all', () => setAll('locked', true, 'Todas las capas ya están bloqueadas')), 'Bloquear todas las capas'),
-      tip(btn('Unlock all', () => setAll('locked', false, 'Ninguna capa está bloqueada')), 'Desbloquear todas las capas'),
+      tip(btn('Mostrar todas', () => setAll('visible', true, 'Todas las capas ya están visibles')), 'Mostrar todas las capas'),
+      tip(btn('Ocultar todas', () => setAll('visible', false, 'Todas las capas ya están ocultas')), 'Ocultar todas las capas'),
+      tip(btn('Bloquear todas', () => setAll('locked', true, 'Todas las capas ya están bloqueadas')), 'Bloquear todas las capas'),
+      tip(btn('Desbloquear todas', () => setAll('locked', false, 'Ninguna capa está bloqueada')), 'Desbloquear todas las capas'),
     );
     return [
       sec('Capas', list, multi, all, add),
@@ -1479,7 +1482,7 @@ export class Panels {
         { class: 'grid-btns' },
         btn('Auto', () => src && app.history.commit(withAdj(autoAdjustFor(src))), 'primary'),
         compare,
-        h('button', { class: 'btn', type: 'button', disabled: !changed, onclick: () => app.history.commit(withAdj(null)) }, 'Reset'),
+        h('button', { class: 'btn', type: 'button', disabled: !changed, onclick: () => app.history.commit(withAdj(null)) }, 'Restablecer'),
       ),
       hist,
       row('Transparencia', opR, opV),
@@ -1933,7 +1936,7 @@ export class Panels {
     for (const k of fields) {
       const inp = h('input', { value: s.attrs?.[k] ?? '' });
       inp.addEventListener('change', () => setAttr(k, inp.value));
-      table.append(h('tr', {}, h('td', {}, k), h('td', {}, inp)));
+      table.append(h('tr', {}, h('td', { 'data-no-i18n': true }, k), h('td', {}, inp)));
     }
     const m = measure(s);
     const box = shapeBBox(s, app.editor.est());
