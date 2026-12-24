@@ -31,6 +31,7 @@ import { forgetRecent, hasContent, listRecent, loadRecent, rememberProject } fro
 import { buildTopology, simplifyArc, smoothArcLevel, smoothTopology } from './smoothTopo.js';
 import { tidyShapes } from './tidy.js';
 import { APP_VERSION, APP_AUTHOR, CHANGELOG } from './version.js';
+import { initLang, lang, setLang } from './i18n/index.js';
 import { CANVAS_MIN_MM, CANVAS_TABS, GIS_TABS, MODES, canvasCovering, canvasDefaults, canvasFromMm, canvasMm, canvasRect, modeOf, normalizeCanvas } from './mode.js';
 
 const EXPORT_TARGETS = { device: 'este dispositivo', drive: 'Google Drive', both: 'dispositivo y Google Drive' };
@@ -1153,6 +1154,13 @@ class App {
       this.updateCoords(this.view.toWorld(...this.view.hostToStage(e.clientX - r.left, e.clientY - r.top)));
     });
     this.syncToggles();
+    initLang($('btn-lang'), () => this.message('No se pudo cargar el otro idioma'));
+    // la lámina se compone como texto: hay que rehacerla
+    document.addEventListener('langchange', () => this.layout?.schedule?.(0));
+    // notas largas: dos líneas, y completas al tocarlas (`.hint` en styles.css)
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('a, button, input, select')) e.target.closest('.hint')?.classList.toggle('open');
+    });
   }
 
   /** Botón de menú: cierra el menú que lo contiene y ejecuta la acción. */
@@ -1255,6 +1263,7 @@ class App {
     const gis = this.mode === 'gis';
     return [
       h('div', { class: 'mh' }, 'Opciones'),
+      item(`Idioma: ${lang() === 'es' ? 'español → English' : 'inglés → español'}`, () => setLang(lang() === 'es' ? 'en' : 'es')),
       item(`Modo: ${MODES[this.mode]} → cambiar a ${this.mode === 'gis' ? MODES.canvas : MODES.gis}`, () => this.setMode(this.mode === 'gis' ? 'canvas' : 'gis')),
       item(`Rueda del mouse: ${this.settings.wheelMode === 'pan' ? 'desplaza (Ctrl/Alt = zoom) → cambiar a zoom' : 'zoom → cambiar a desplazar'}`, () => {
         this.saveSettings({ wheelMode: this.settings.wheelMode === 'pan' ? 'zoom' : 'pan' });
@@ -4407,7 +4416,7 @@ function helpContent(close) {
         h('p', {}, h('b', {}, 'GISDrawer'), ` ${APP_VERSION} · dibujo vectorial georreferenciado`),
         h('p', {}, APP_AUTHOR.name, ' · ', h('a', { href: `mailto:${APP_AUTHOR.email}` }, APP_AUTHOR.email)),
         h('h3', {}, 'Últimos cambios'),
-        h('ul', { class: 'changelog' }, ...CHANGELOG.map(([v, d]) => h('li', {}, h('b', {}, v), ` ${d}`))),
+        h('ul', { class: 'changelog' }, ...CHANGELOG.slice(0, 1).map(([v, d]) => h('li', {}, h('b', {}, v), ` ${d}`))),
       ),
     ),
   ];

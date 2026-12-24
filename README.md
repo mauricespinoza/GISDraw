@@ -10,6 +10,11 @@ Pensado para **tablet con Apple Pencil** y para **PC**. Nace del editor
 vectorial de GeoPhoto Studio (nodos Bézier, pluma, lápiz, formas, texto) y de
 las herramientas de trace, snapping y topología de FieldDraw.
 
+Interfaz en **español o inglés** (botón ES / EN): la app escribe en español y
+`src/i18n/en.js` lleva los textos en inglés (`{}` = parte variable). Lo que no
+pasa por el DOM usa `t('…')`. El motor `src/i18n/i18n.js` es el mismo de
+FieldDraw y StructuralSketcher.
+
 ## Ver en el iPad
 
 1. En GitHub: **Settings → Pages → Build and deployment → Source: «Deploy from a
@@ -47,6 +52,7 @@ en las herramientas del navegador → Aplicación → Service Workers →
 ## Pruebas
 
 ```bash
+node test/i18n.test.mjs      # diccionario ES → EN y traductor
 node test/core.test.mjs      # proyección, geometría, estilo, operaciones, etiquetas, relieve, trace
 node test/georef.test.mjs    # transformaciones, residuos y remuestreo
 node test/view.test.mjs      # rotación de la vista (gesto de dos dedos)
