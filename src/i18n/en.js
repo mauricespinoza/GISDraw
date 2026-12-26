@@ -1,5 +1,6 @@
 /** Español → inglés. `{}` es un hueco; ver i18n.js. */
 export default {
+"Estirar sin deformar: las esquinas de un objeto o imagen conservan siempre la proporción y solo los tiradores de los lados (ahora redondos) la cambian; las capas de imagen también tienen sus ocho tiradores. En celular: botones de deshacer y rehacer abajo a la izquierda, tiradores y botones más grandes, el dedo dibuja y mueve desde el comienzo, el panel se abre como hoja inferior sin tapar el dibujo (su manija lo agranda o lo cierra) y Copiar / Pegar están siempre a mano. Pegar acepta también texto suelto, que entra como objeto de texto.": "Stretch without distortion: corners of an object or image keep its proportions; only the side handles (now round) change them. Image layers also have eight handles. On phones: undo and redo at the bottom left, larger handles and buttons, finger drawing from the start, the panel opens as a bottom sheet, and Copy / Paste are always at hand. Paste also accepts plain text, which becomes a text object.",
 "(.gisdrawer, con imágenes incrustadas)": "(.gisdrawer, with embedded images)",
 "(a escala de {} % respecto de A4)": "(scaled to {} % of A4)",
 "(abierto)": "(open)",
