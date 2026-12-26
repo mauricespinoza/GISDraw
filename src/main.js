@@ -4416,7 +4416,7 @@ function helpContent(close) {
         h('p', {}, h('b', {}, 'GISDrawer'), ` ${APP_VERSION} · dibujo vectorial georreferenciado`),
         h('p', {}, APP_AUTHOR.name, ' · ', h('a', { href: `mailto:${APP_AUTHOR.email}` }, APP_AUTHOR.email)),
         h('h3', {}, 'Últimos cambios'),
-        h('ul', { class: 'changelog' }, ...CHANGELOG.slice(0, 1).map(([v, d]) => h('li', {}, h('b', {}, v), ` ${d}`))),
+        h('ul', { class: 'changelog' }, ...CHANGELOG.slice(0, 2).map(([v, d]) => h('li', {}, h('b', {}, v), ` ${d}`))),
       ),
     ),
   ];
