@@ -19,7 +19,7 @@ import { askChoice, askConfirm, askForm, askPaste, askText } from './ui/dialog.j
 import { DASHES, defaultStyle, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
-import { cloneShape, mapPoints, makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth } from './vector.js';
+import { cloneShape, mapPoints, makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth, freehandToNodes, simplify } from './vector.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, saveLocal, setExportHook, pickFiles, isAppleTouch, looksLikeProject, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
@@ -1659,7 +1659,7 @@ class App {
           g.canJoin ? it(g.lines.length === 1 ? 'Cerrar trazo (Join)' : 'Unir líneas (Join)', 'Ctrl+J', () => this.joinSelected()) : null,
           g.canMerge ? it('Fusionar polígonos (Merge)', 'Ctrl+J', () => this.mergeSelected()) : null,
           it('Dividir (Split): línea que cruza o corte arrastrado…', 'U', () => ed.setTool('split')),
-          g.polys.length + g.lines.length ? it('Reshape: redibujar el contorno con una línea…', 'L', () => ed.setTool('reshape')) : null,
+          g.polys.length + g.lines.length ? it('Reshape: redibujar una línea o contorno…', 'L', () => ed.setTool('reshape')) : null,
           g.canHole ? it('Hueco con la forma de arriba (Hole)', '', () => this.holeSelected(false)) : null,
           g.canHole ? it('Hueco conservando la forma (Hole)', '', () => this.holeSelected(true)) : null,
           g.canHoleDraw ? it('Hueco dibujando una forma (Hole)…', '', () => this.holeByDrawing()) : null,
@@ -1786,14 +1786,17 @@ class App {
    * los cruces, polígonos de borde a borde) o, sin selección, todo lo visible
    * y desbloqueado que la línea cruza.
    */
-  async runCutLine({ kind, pts, alt }) {
+  async runCutLine({ kind, pts, raw, alt, touch }) {
     const { splitShapes, reshapeShapes, loadJsts } = await import('./geomOps.js');
     const tol = this.geomTol();
     const doc = this.history.doc;
     const ids = this.editor.selection.size ? new Set(this.editor.selection) : null;
     if (kind === 'reshape') {
-      const r = reshapeShapes(doc, ids, pts, { tol, keep: alt ? 'smaller' : 'larger' });
-      return this.applyGeom(r, `Reshape: ${r.changed || 1} forma(s) redibujada(s)${alt ? ' (se conservó el trozo menor)' : ''}`);
+      // en una línea el tramo nuevo queda suavizado como un trazo del lápiz
+      const mpp = this.view.mpp;
+      const toNodes = (p) => freehandToNodes(simplify(p.map(([x, y]) => ({ x, y })), mpp * 0.25), this.settings.pencilSmooth ?? DEFAULT_SMOOTH, mpp, false);
+      const r = reshapeShapes(doc, ids, pts, { tol, keep: alt ? 'smaller' : 'larger', touch, rawPts: raw, toNodes });
+      return this.applyGeom(r, `Reshape: ${r.changed || 1} forma(s) redibujada(s)${alt ? ' (con Alt: el otro lado)' : ''}`);
     }
     const r = splitShapes(await loadJsts(), doc, ids, pts, { tol });
     this.applyGeom(r, `Dividido: ${r.lines ? `${r.lines} línea(s)` : ''}${r.lines && r.polys ? ' y ' : ''}${r.polys ? `${r.polys} polígono(s)` : ''}`);
@@ -1871,7 +1874,7 @@ class App {
       h('div', { class: 'mh' }, 'Polígonos'),
       item('Fusionar polígonos (Merge)', () => this.mergeSelected(), g.canMerge, 'Selecciona dos o más polígonos', 'Ctrl+J'),
       item('Dividir (Split): tocar una línea que cruza, o arrastrar un corte…', () => this.editor.setTool('split'), true, '', 'U'),
-      item('Reshape: redibujar el contorno con una línea…', () => this.editor.setTool('reshape'), g.lines.length + g.polys.length > 0, 'Selecciona un polígono o una línea', 'L'),
+      item('Reshape: redibujar una línea o contorno…', () => this.editor.setTool('reshape'), g.lines.length + g.polys.length > 0, 'Selecciona un polígono o una línea', 'L'),
       item('Hueco con la forma de arriba (Hole)', () => this.holeSelected(false), g.canHole, 'Selecciona el polígono y, encima, la forma que lo abre'),
       item('Hueco conservando la forma (Hole)', () => this.holeSelected(true), g.canHole, 'Selecciona el polígono y, encima, la forma que lo abre'),
       item('Hueco dibujando una forma (Hole)…', () => this.holeByDrawing(), g.canHoleDraw, 'Selecciona un polígono'),

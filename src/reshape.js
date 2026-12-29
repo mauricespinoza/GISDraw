@@ -66,6 +66,7 @@ export function crossings(target, line, closed) {
 /** Punto de una polilínea en una posición continua (índice + fracción). */
 function interpolateAt(pts, pos) {
   const n = pts.length;
+  if (Number.isInteger(pos)) return pts[pos % n].slice();
   const i = Math.floor(pos) % n;
   const t = pos - Math.floor(pos);
   const a = pts[i];
@@ -161,22 +162,99 @@ export function reshapeRing(ring, line, { keep = 'larger' } = {}) {
  * el primer y el último cruce se reemplaza por la línea trazada, y las dos
  * puntas se conservan.
  */
-export function reshapeLine(coords, line) {
-  const cuts = crossings(coords, line, false);
-  if (cuts.length < 2) return null;
-
-  const first = cuts[0];
-  const last = cuts[cuts.length - 1];
-  const desde = Math.min(first.onTarget, last.onTarget);
-  const hasta = Math.max(first.onTarget, last.onTarget);
-  if (hasta - desde < 1e-12) return null;
-
-  const mid = sliceAt(line, first.onLine, last.onLine, false);
-  // El tramo dibujado se orienta como la línea original, para no invertirla.
-  const midOrientado = first.onTarget <= last.onTarget ? mid : mid.slice().reverse();
-
-  const cabeza = sliceAt(coords, 0, desde, false);
-  const cola = sliceAt(coords, hasta, coords.length - 1, false);
-  const out = dedupe([...cabeza, ...midOrientado, ...cola]);
+export function reshapeLine(coords, line, opts) {
+  const span = lineSpan(coords, line, opts);
+  if (!span) return null;
+  const cabeza = span.from == null ? [] : sliceAt(coords, 0, span.from, false);
+  const cola = span.to == null ? [] : sliceAt(coords, span.to, coords.length - 1, false);
+  const out = dedupe([...cabeza, ...span.mid, ...cola]);
   return out.length >= 2 ? out : null;
+}
+
+/** Punto de la polilínea abierta `coords` más cercano a `p`: { onTarget, dist, point }. */
+function projectOn(coords, p) {
+  let best = null;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const [ax, ay] = coords[i];
+    const dx = coords[i + 1][0] - ax;
+    const dy = coords[i + 1][1] - ay;
+    const L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L)) : 0;
+    const point = [ax + t * dx, ay + t * dy];
+    const dist = Math.hypot(p[0] - point[0], p[1] - point[1]);
+    if (!best || dist < best.dist) best = { onTarget: i + t, dist, point };
+  }
+  return best;
+}
+
+/** Contacto de una punta del trazo con la línea si está a menos de `touch` (cerca de un extremo de la línea, ese extremo). */
+function touchAt(coords, p, touch) {
+  const end = coords.length - 1;
+  const d0 = Math.hypot(p[0] - coords[0][0], p[1] - coords[0][1]);
+  const d1 = Math.hypot(p[0] - coords[end][0], p[1] - coords[end][1]);
+  if (Math.min(d0, d1) <= touch) return d0 <= d1 ? { onTarget: 0, point: coords[0] } : { onTarget: end, point: coords[end] };
+  const near = projectOn(coords, p);
+  return near && near.dist <= touch ? near : null;
+}
+
+const lengthOf = (pts) => pts.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
+
+/**
+ * Qué tramo de una línea abierta reemplaza el trazo `line`. No hace falta
+ * cruzarla de verdad: basta que el trazo empiece o termine a menos de `touch`
+ * (el gesto natural es partir SOBRE la línea y volver a ella).
+ *
+ * - Dos contactos: se reemplaza lo que hay entre el primero y el último.
+ * - Con `openEnd`, un trazo que parte sobre la línea y no vuelve redibuja la
+ *   punta hacia la que avanza (`flip`: la otra); si parte en un extremo, la
+ *   prolonga.
+ *
+ * @returns {{from: number, to: number, mid: Array<[number,number]>}|null}
+ *   posiciones continuas sobre `coords` y el trozo nuevo, ya orientado como la
+ *   línea. `from` null = el trozo nuevo pasa a ser el comienzo de la línea;
+ *   `to` null = pasa a ser el final.
+ */
+export function lineSpan(coords, line, { touch = 0, openEnd = false, flip = false } = {}) {
+  if (coords.length < 2 || line.length < 2) return null;
+  const end = line.length - 1;
+  const contacts = crossings(coords, line, false);
+  // una punta que ya cruza la línea ahí mismo no agrega otro contacto (dejaría un quiebre diminuto)
+  if (touch > 0) {
+    const a = touchAt(coords, line[0], touch);
+    const b = touchAt(coords, line[end], touch);
+    if (a && !(contacts.length && lengthOf(sliceAt(line, 0, contacts[0].onLine, false)) <= 2 * touch)) contacts.unshift({ ...a, onLine: 0 });
+    const last = contacts[contacts.length - 1];
+    if (b && !(last && lengthOf(sliceAt(line, last.onLine, end, false)) <= 2 * touch)) contacts.push({ ...b, onLine: end });
+  }
+  if (!contacts.length) return null;
+  const first = contacts[0];
+  const last = contacts[contacts.length - 1];
+
+  if (contacts.length >= 2 && Math.abs(first.onTarget - last.onTarget) > 1e-9) {
+    const mid = sliceAt(line, first.onLine, last.onLine, false);
+    mid[0] = first.point.slice();
+    mid[mid.length - 1] = last.point.slice();
+    if (first.onTarget < last.onTarget) return { from: first.onTarget, to: last.onTarget, mid: dedupe(mid) };
+    return { from: last.onTarget, to: first.onTarget, mid: dedupe(mid.reverse()) };
+  }
+
+  // un solo contacto: solo si el trazo PARTE sobre la línea
+  if (!openEnd || contacts.length !== 1 || lengthOf(sliceAt(line, 0, first.onLine, false)) > 2 * touch) return null;
+  const mid = sliceAt(line, first.onLine, end, false);
+  mid[0] = first.point.slice();
+  const at = first.onTarget;
+  const tail = coords.length - 1;
+  let forward;
+  if (at < 1e-9) forward = false;
+  else if (at > tail - 1e-9) forward = true;
+  else {
+    const i = Math.min(tail - 1, Math.floor(at));
+    const dir = [coords[i + 1][0] - coords[i][0], coords[i + 1][1] - coords[i][1]];
+    const go = [line[end][0] - mid[0][0], line[end][1] - mid[0][1]];
+    forward = dir[0] * go[0] + dir[1] * go[1] >= 0;
+    if (flip) forward = !forward;
+  }
+  const clean = dedupe(mid);
+  if (clean.length < 2) return null;
+  return forward ? { from: at, to: null, mid: clean } : { from: null, to: at, mid: clean.reverse() };
 }
