@@ -18,7 +18,8 @@ import { h } from './dom.js';
 
 let open = null;
 
-function shell({ title, body, okLabel = 'Aceptar', cancelLabel = 'Cancelar', danger = false, onOk, onCancel, wide = false, live = false }) {
+/** El marco común. `autofocus: false`: no enfocar un campo (en tablet abriría el teclado). */
+export function shell({ title, body, okLabel = 'Aceptar', cancelLabel = 'Cancelar', danger = false, onOk, onCancel, wide = false, live = false, autofocus = true }) {
   open?.cancel();
   const err = h('p', { class: 'dlg-err', hidden: true });
   const ok = h('button', { class: `btn ${danger ? 'danger-fill' : 'primary'}`, type: 'submit' }, okLabel);
@@ -66,7 +67,7 @@ function shell({ title, body, okLabel = 'Aceptar', cancelLabel = 'Cancelar', dan
   const handle = { cancel: () => done(false), setError: (m) => ((err.textContent = m || ''), (err.hidden = !m)), ok };
   open = handle;
   document.body.append(root);
-  requestAnimationFrame(() => (form.querySelector('input:not([type=range]):not([type=checkbox]), select, textarea') || ok).focus?.());
+  requestAnimationFrame(() => ((autofocus && form.querySelector('input:not([type=range]):not([type=checkbox]), select, textarea')) || (okLabel ? ok : cancel)).focus?.());
   return handle;
 }
 

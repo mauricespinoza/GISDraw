@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v119
+
+iPad, iPhone y Safari: «Abrir desde Google Drive» y elegir la carpeta donde guardar ya no usan la ventana de Google, que ahí falla con «No se puede acceder a tu cuenta de Google» porque el sistema le bloquea las cookies. La app muestra su propia lista con los proyectos y archivos que guardó o abrió antes en tu Drive, con buscador; para los demás hay un botón que abre la app Archivos
+
 ## v118
 
 Reshape (L) para líneas, fallas y contactos: arrastra el trazo nuevo partiendo sobre la línea y volviendo a ella, y ese tramo se reemplaza; ya no hace falta cruzarla dos veces con exactitud. Con la línea seleccionada, si el trazo no vuelve se redibuja esa punta (Alt = la otra) y si parte en el extremo la prolonga. Se conservan estilo, atributos y las curvas del resto de la línea, y el tramo nuevo queda suavizado como con el lápiz. Si lo seleccionado no es lo que el trazo toca, se modifica la línea o polígono que sí toca
