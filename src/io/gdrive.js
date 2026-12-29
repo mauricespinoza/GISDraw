@@ -11,11 +11,15 @@
  * - Enlace compartido («cualquier persona con el enlace»): basta la clave de
  *   API; se pega el enlace del archivo.
  *
+ * En Safari y en el iPad / iPhone el selector no funciona (ver `pickerBlocked`):
+ * ahí la app muestra su propia lista (`listDriveItems` y ui/driveDialog.js).
+ *
  * El archivo bajado se entrega como `File`, y la app lo importa según su
  * extensión, igual que si viniera del disco.
  */
 
 import { loadScript } from './loader.js';
+import { isAppleTouch } from './store.js';
 
 // drive.file: solo los archivos que la app crea o que se eligen en el selector; el resto, para saber quién inició sesión
 const SCOPE = 'https://www.googleapis.com/auth/drive.file openid email profile';
@@ -143,6 +147,87 @@ export async function ensureSignedIn(clientId) {
   return token.value;
 }
 
+/**
+ * ¿El navegador bloquea el selector de Google? El selector es una página de
+ * Google en un marco, y WebKit (Safari, y todo navegador o app instalada en
+ * iPad / iPhone) no le deja leer las cookies de la sesión: muestra «No se
+ * puede acceder a tu cuenta de Google».
+ */
+export function pickerBlocked() {
+  if (isAppleTouch()) return true;
+  const ua = globalThis.navigator?.userAgent || '';
+  return /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(ua);
+}
+
+const FOLDER = 'application/vnd.google-apps.folder';
+/** Carpetas donde la app deja las imágenes de cada proyecto (ver saveToDrive). */
+const ASSETS_FOLDER_RE = / – imágenes \(GISDrawer\)$/;
+
+/** ¿Es un proyecto? (Safari puede guardarlo como .gisdrawer.txt o .gisdrawer.json) */
+export const isProjectName = (name) => /\.gisdrawer(\.(txt|json))?$/i.test(name || '');
+
+/**
+ * Separa la respuesta de Drive en archivos y carpetas; quita los documentos de
+ * Google (no se pueden bajar) y las imágenes internas de los proyectos.
+ */
+export function sortDriveItems(items) {
+  const folders = items.filter((x) => x.mimeType === FOLDER);
+  const nameOf = new Map(folders.map((f) => [f.id, f.name]));
+  const inAssets = (x) => ASSETS_FOLDER_RE.test(nameOf.get(x.parents?.[0]) || '');
+  return {
+    files: items
+      .filter((x) => !x.mimeType?.startsWith(GOOGLE_DOCS) && !inAssets(x))
+      .map((x) => ({ id: x.id, name: x.name, mimeType: x.mimeType, modified: x.modifiedTime || '', size: Number(x.size) || 0, folder: nameOf.get(x.parents?.[0]) || '' })),
+    folders: folders.filter((f) => !ASSETS_FOLDER_RE.test(f.name)).map((f) => ({ id: f.id, name: f.name })),
+  };
+}
+
+/**
+ * Lo que la app puede ver en Drive con `drive.file`: lo que creó y lo que ya se
+ * abrió con ella, en cualquier equipo. Lo más reciente primero.
+ */
+export async function listDriveItems() {
+  if (!isSignedIn()) throw new Error('Inicia sesión con Google primero');
+  const items = [];
+  let page = '';
+  do {
+    const q = new URLSearchParams({
+      q: 'trashed = false',
+      orderBy: 'modifiedTime desc',
+      pageSize: '1000',
+      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,parents)',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    });
+    if (page) q.set('pageToken', page);
+    const r = await (await driveFetch(`${API}?${q}`, { useToken: true })).json();
+    items.push(...(r.files || []));
+    page = r.nextPageToken || '';
+  } while (page && items.length < 5000);
+  return sortDriveItems(items);
+}
+
+/**
+ * Muestra el selector con un botón propio para cerrarlo donde puede quedar
+ * bloqueado: la página de error de Google no trae ninguno.
+ */
+function showPicker(picker, onClose) {
+  picker.setVisible(true);
+  if (!pickerBlocked()) return () => null;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn primary picker-close';
+  b.textContent = 'Cerrar el selector de Google';
+  const remove = () => b.remove();
+  b.onclick = () => {
+    remove();
+    picker.setVisible(false);
+    onClose();
+  };
+  document.body.append(b);
+  return remove;
+}
+
 async function loadPicker() {
   await loadScript('https://apis.google.com/js/api.js');
   if (!globalThis.gapi) throw new Error('No se pudo cargar el selector de Google');
@@ -158,7 +243,12 @@ export async function pickDriveFiles({ clientId, apiKey, multiple = true }) {
   if (problem) throw new Error(problem);
   const [tok] = await Promise.all([accessToken(clientId), loadPicker()]);
   const P = globalThis.google.picker;
-  return new Promise((resolve) => {
+  return new Promise((done) => {
+    let hideClose = () => null;
+    const resolve = (v) => {
+      hideClose();
+      done(v);
+    };
     const view = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST);
     const shared = new P.DocsView(P.ViewId.DOCS).setEnableDrives(true).setIncludeFolders(true).setSelectFolderEnabled(false);
     let b = new P.PickerBuilder()
@@ -177,7 +267,7 @@ export async function pickDriveFiles({ clientId, apiKey, multiple = true }) {
     const appId = appIdOf(clientId);
     if (appId) b = b.setAppId(appId);
     if (multiple) b = b.enableFeature(P.Feature.MULTISELECT_ENABLED);
-    b.build().setVisible(true);
+    hideClose = showPicker(b.build(), () => done([]));
   });
 }
 
@@ -280,7 +370,12 @@ export async function pickDriveFolder({ clientId, apiKey, startIn = null }) {
   if (!clientId) throw new Error('Falta el ID de cliente de Google (Cuenta de Google → Configuración)');
   const [tok] = await Promise.all([ensureSignedIn(clientId), loadPicker()]);
   const P = globalThis.google.picker;
-  return new Promise((resolve) => {
+  return new Promise((done) => {
+    let hideClose = () => null;
+    const resolve = (v) => {
+      hideClose();
+      done(v);
+    };
     const view = new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder');
     if (startIn) view.setParent(startIn);
     const mine = new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder').setParent('root');
@@ -303,7 +398,7 @@ export async function pickDriveFolder({ clientId, apiKey, startIn = null }) {
     if (apiKey) b = b.setDeveloperKey(apiKey);
     const appId = appIdOf(clientId);
     if (appId) b = b.setAppId(appId);
-    b.build().setVisible(true);
+    hideClose = showPicker(b.build(), () => done(null));
   });
 }
 

@@ -3601,7 +3601,10 @@ class App {
     }
     const gd = await import('./io/gdrive.js');
     let picked;
-    if (clientId) picked = await gd.pickDriveFiles({ clientId, apiKey });
+    if (clientId && gd.pickerBlocked()) {
+      picked = await this.chooseFromDriveList(gd);
+      if (!picked) return;
+    } else if (clientId) picked = await gd.pickDriveFiles({ clientId, apiKey });
     else {
       const link = await askText('Abrir desde Google Drive', '', {
         label: 'Enlace del archivo',
@@ -3623,6 +3626,48 @@ class App {
       this.message('');
       await this.importFile(file);
     }
+  }
+
+  /**
+   * iPad / Safari: lista propia de los archivos de Drive (el selector de Google
+   * no funciona ahí). Devuelve lo elegido, o null si se canceló o se abrió un
+   * archivo desde la app Archivos.
+   */
+  async chooseFromDriveList(gd) {
+    const { googleClientId: clientId, googleApiKey: apiKey } = this.settings;
+    await gd.ensureSignedIn(clientId);
+    this.updateGoogleButton();
+    this.message('Buscando tus archivos en Google Drive…', 0);
+    let files;
+    try {
+      ({ files } = await gd.listDriveItems());
+    } finally {
+      this.message('');
+    }
+    const { chooseDriveFile } = await import('./ui/driveDialog.js');
+    const onLocal = () =>
+      pickFiles('')
+        .then(([f]) => f && this.importFile(f))
+        .catch((err) => this.message(`Error: ${err.message}`, 7000));
+    const r = await chooseDriveFile(files, { onLocal });
+    if (r?.picker) return gd.pickDriveFiles({ clientId, apiKey });
+    return r?.file ? [r.file] : null;
+  }
+
+  /** Carpeta de Drive donde guardar: selector de Google o, donde no funciona, lista propia. */
+  async chooseDriveFolder(gd, startIn) {
+    const { googleClientId: clientId, googleApiKey: apiKey, driveFolder, exportDriveFolder } = this.settings;
+    if (!gd.pickerBlocked()) return gd.pickDriveFolder({ clientId, apiKey, startIn });
+    await gd.ensureSignedIn(clientId);
+    const { folders } = await gd.listDriveItems();
+    // las usadas antes en este equipo van primero
+    const recent = [driveFolder, exportDriveFolder].filter((f) => f?.id && f.id !== 'root');
+    const seen = new Set();
+    const list = [...recent, ...folders].filter((f) => !seen.has(f.id) && seen.add(f.id));
+    const { chooseDriveFolder } = await import('./ui/driveDialog.js');
+    const r = await chooseDriveFolder(list, (name) => gd.createDriveFolder(name));
+    if (r?.picker) return gd.pickDriveFolder({ clientId, apiKey, startIn });
+    return r?.folder || null;
   }
 
   /** Cuenta de Google: inicio de sesión, credenciales y atajos de Drive. */
@@ -3653,7 +3698,7 @@ class App {
     const gd = await import('./io/gdrive.js');
     await gd.ensureSignedIn(clientId);
     this.updateGoogleButton();
-    const folder = await gd.pickDriveFolder({ clientId, apiKey, startIn: this.settings.exportDriveFolder?.id || this.settings.driveFolder?.id || null });
+    const folder = await this.chooseDriveFolder(gd, this.settings.exportDriveFolder?.id || this.settings.driveFolder?.id || null);
     if (folder) {
       this.saveSettings({ exportDriveFolder: folder });
       this.message(`Las exportaciones se guardarán en Drive: «${folder.name}»`, 4000);
@@ -3729,7 +3774,7 @@ class App {
     let fileId = choose ? null : doc.driveFileId || null;
     let folderId = choose ? null : doc.driveFolderId || null;
     if (!fileId) {
-      const folder = await gd.pickDriveFolder({ clientId, apiKey, startIn: this.settings.driveFolder?.id || null });
+      const folder = await this.chooseDriveFolder(gd, this.settings.driveFolder?.id || null);
       if (!folder) return;
       folderId = folder.id;
       this.saveSettings({ driveFolder: folder });

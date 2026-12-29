@@ -1995,6 +1995,47 @@ body {
   }
 }
 
+/* ---- lista propia de Google Drive (iPad / Safari) ---- */
+.drv-list {
+  display: grid;
+  gap: 6px;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.drv-item {
+  display: grid;
+  gap: 2px;
+  min-height: 48px;
+  align-content: center;
+  padding: 7px 12px;
+  text-align: left;
+  font: inherit;
+  color: #1f160e;
+  background: #fff;
+  border: 1px solid #e6d9c4;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.drv-item:hover {
+  background: #fbf5ea;
+}
+
+.drv-item b {
+  overflow-wrap: anywhere;
+}
+
+/* por encima del selector de Google, cuya página de error no se puede cerrar */
+.picker-close {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 2147483000;
+  min-height: 44px;
+}
+
 /* ---- cuenta de Google ---- */
 .gdlg {
   position: fixed;
@@ -2018,7 +2059,7 @@ body {
 }
 
 .gdlg-card h2 {
-  margin: 0 0 10px;
+  margin: 0 28px 10px 0;
   font-size: 17px;
 }
 
