@@ -5,7 +5,7 @@
  */
 
 import { createRequire } from 'node:module';
-import { cutterFromShape, reshapeShapes, splitLineAt, splitShapes } from '../src/geomOps.js';
+import { cutterFromShape, reshapeLineNodes, reshapeShapes, splitLineAt, splitShapes } from '../src/geomOps.js';
 import { reshapeLine, reshapeRing } from '../src/reshape.js';
 import { flattenNodes, makeNode, makePath } from '../src/vector.js';
 import { addShapes, allTopShapes, newDocument } from '../src/doc.js';
@@ -114,6 +114,49 @@ const area = (nodes) => Math.abs(nodes.reduce((a, p, i) => a + (p.x * nodes[(i +
   const holey = makePath(sq.map(([x, y]) => N(x, y)), { closed: true, holes: [[[40, 40], [60, 40], [60, 60], [40, 60]].map(([x, y]) => N(x, y))] });
   const rh = reshapeShapes(docWith([holey]), new Set([holey.id]), [[-10, 20], [110, 20]]);
   ok(items(rh.doc)[0].holes.length === 1, 'los huecos no se tocan');
+}
+
+/* --------------------------------------------------- reshape de líneas */
+{
+  const near = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 1e-6;
+  const L = { ...makePath([[0, 0], [100, 0], [200, 0]].map(([x, y]) => N(x, y))), name: 'Falla', attrs: { tipo: 'inversa' } };
+  const doc = docWith([L]);
+  const one = (r) => items(r.doc)[0];
+  const sel = new Set([L.id]);
+  // parte y termina cerca de la línea, sin cruzarla
+  const gesto = [[40, 3], [60, 40], [140, 40], [160, 2]];
+  ok(reshapeShapes(doc, sel, gesto).error, 'sin tolerancia, un trazo que no toca la línea no la cambia');
+  const r = reshapeShapes(doc, sel, gesto, { touch: 5 });
+  const s = one(r);
+  ok(!r.error && near(s.nodes[0], 0, 0) && near(s.nodes.at(-1), 200, 0) && near(s.nodes[1], 40, 0) && near(s.nodes.at(-2), 160, 0) && !s.nodes.some((n) => near(n, 100, 0)), 'partir y volver cerca de la línea reemplaza el tramo');
+  ok(s.id === L.id && s.name === 'Falla' && s.attrs.tipo === 'inversa' && JSON.stringify(s.style) === JSON.stringify(L.style), 'conserva id, nombre, atributos y estilo');
+  const back = one(reshapeShapes(doc, sel, gesto.slice().reverse(), { touch: 5 }));
+  ok(JSON.stringify(back.nodes) === JSON.stringify(s.nodes), 'trazar al revés no invierte la línea');
+  // una punta que cruza un poco no deja un quiebre extra
+  const over = one(reshapeShapes(doc, sel, [[40, -3], [40, 40], [160, 40], [160, -3]], { touch: 5 }));
+  ok(over.nodes.length === 6 && near(over.nodes[1], 40, 0), 'pasarse un poco no agrega quiebres');
+  // punta
+  const fin = one(reshapeShapes(doc, sel, [[150, 2], [180, 30], [220, 60]], { touch: 5 }));
+  ok(near(fin.nodes[0], 0, 0) && near(fin.nodes.at(-1), 220, 60) && fin.nodes.some((n) => near(n, 150, 0)), 'sin volver: redibuja la punta hacia la que avanza');
+  const ini = one(reshapeShapes(doc, sel, [[50, 2], [20, 30], [-20, 60]], { touch: 5 }));
+  ok(near(ini.nodes[0], -20, 60) && near(ini.nodes.at(-1), 200, 0), 'también la punta inicial, sin invertir la línea');
+  const ext = one(reshapeShapes(doc, sel, [[201, 1], [250, 10], [300, 0]], { touch: 5 }));
+  ok(ext.nodes.length === 5 && near(ext.nodes[2], 200, 0) && near(ext.nodes.at(-1), 300, 0), 'partir en el extremo la prolonga');
+  ok(reshapeShapes(doc, null, [[150, 2], [180, 30], [220, 60]], { touch: 5 }).error, 'sin selección no se cambia una punta por accidente');
+  ok(reshapeShapes(doc, sel, [[100, -60], [120, 60]], { touch: 5 }).error, 'cruzarla una sola vez no la cambia');
+  // otra seleccionada: actúa sobre la que el trazo toca
+  const M = makePath([[0, 500], [200, 500]].map(([x, y]) => N(x, y)));
+  const otra = reshapeShapes(docWith([M, L]), new Set([M.id]), gesto, { touch: 5 });
+  ok(!otra.error && otra.ids.length === 1 && otra.ids[0] === L.id, 'con otra línea seleccionada, modifica la que el trazo toca');
+  // curvas fuera del tramo
+  const C = [
+    { ...N(0, 0), hOut: { x: 30, y: 40 } },
+    { ...N(100, 0), hIn: { x: 70, y: 40 }, hOut: { x: 130, y: -40 }, smooth: true },
+    { ...N(200, 0), hIn: { x: 170, y: -40 } },
+  ];
+  const c = reshapeLineNodes(C, [[120, 0], [125, 60], [170, 60], [175, 0]], { touch: 25 });
+  ok(c && JSON.stringify(c[0]) === JSON.stringify(C[0]) && near(c[1], 100, 0) && c[1].hIn && near(c[1].hIn, 70, 40), 'las curvas fuera del tramo siguen siendo curvas');
+  ok(!reshapeShapes(docWith([{ ...L, locked: true }]), null, gesto, { touch: 5 }).doc, 'una línea bloqueada no se toca');
 }
 
 console.log(`${pass} comprobaciones OK${fail ? `, ${fail} FALLOS` : ''}`);

@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v118
+
+Reshape (L) para líneas, fallas y contactos: arrastra el trazo nuevo partiendo sobre la línea y volviendo a ella, y ese tramo se reemplaza; ya no hace falta cruzarla dos veces con exactitud. Con la línea seleccionada, si el trazo no vuelve se redibuja esa punta (Alt = la otra) y si parte en el extremo la prolonga. Se conservan estilo, atributos y las curvas del resto de la línea, y el tramo nuevo queda suavizado como con el lápiz. Si lo seleccionado no es lo que el trazo toca, se modifica la línea o polígono que sí toca
+
 ## v113
 
 Volver a abrir un SVG exportado: el SVG de la vista, la hoja o todo lleva dentro las capas originales y al importarlo vuelve idéntico, en el mismo encuadre (textos, justificado, halos, tramas, etiquetas, recortes). Si antes lo editó otro programa se lee lo dibujado, ahora con la fuente correcta, los espacios de los textos justificados, el halo en un solo texto y los rótulos sobre líneas. Para Illustrator, el tamaño va en sus mismas unidades y cada fuente con su nombre PostScript (Helvetica sale como Arial, de iguales anchos)

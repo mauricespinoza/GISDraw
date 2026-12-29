@@ -67,7 +67,7 @@ export const TOOLS = {
   node: { label: 'Nodos', key: 'a' },
   drag: { label: 'Drag (nodo con arrastre proporcional)', key: 'j' },
   split: { label: 'Dividir / Split (tocar una línea que cruza, o arrastrar un corte)', key: 'u' },
-  reshape: { label: 'Reshape (redibujar el contorno con una línea)', key: 'l' },
+  reshape: { label: 'Reshape (redibujar una línea o contorno)', key: 'l' },
   rotate: { label: 'Rotar (1.er clic = pivote, luego arrastrar)', key: 'r' },
   lasso: { label: 'Lazo', key: 'q' },
   pen: { label: 'Pluma / línea', key: 'p' },
@@ -199,7 +199,7 @@ export class Editor {
     this.host.dataset.tool = tool;
     if (tool === 'rotate') this.onMessage(this.selection.size ? 'Rotar: haz clic para fijar el pivote y luego arrastra (Mayús = pasos de 15°)' : 'Rotar: primero selecciona objetos', 6000);
     if (tool === 'split') this.onMessage('Dividir: con una línea o polígono seleccionado, toca otra línea que lo cruce, o arrastra el corte (se ve la línea auxiliar). Sin selección corta lo que cruces', 7000);
-    if (tool === 'reshape') this.onMessage('Reshape: con el polígono (o la línea) seleccionado, arrastra una línea que salga del contorno y vuelva a entrar (crece) o lo atraviese (se recorta el lado menor; con Alt, el mayor)', 8000);
+    if (tool === 'reshape') this.onMessage('Reshape: arrastra el trazo nuevo. En una línea, parte y termina sobre ella (con la línea seleccionada, si no vuelves se redibuja esa punta). En un polígono, cruza el contorno dos veces: crece, o se recorta el lado menor (Alt = el otro lado)', 8000);
     this.changed();
   }
 
@@ -1298,7 +1298,7 @@ export class Editor {
         this.changed();
         if (d.moved && pts.length >= 2) {
           const line = simplify(pts.map((q) => ({ x: q[0], y: q[1] })), this.view.mpp * 1.2).map((q) => [q.x, q.y]);
-          this.onCutLine?.({ kind: d.kind, pts: line, alt: e.altKey });
+          this.onCutLine?.({ kind: d.kind, pts: line, raw: pts, alt: e.altKey, touch: (e.pointerType === 'touch' ? 20 : 12) * this.view.mpp });
         } else {
           // un toque: Split corta lo seleccionado con la línea tocada; Reshape solo elige
           const hit = pickShape(this.doc, sp, this.view, this.units(), this.hitTol(e));

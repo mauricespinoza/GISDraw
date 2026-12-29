@@ -10,7 +10,7 @@
  */
 
 import { cloneNode, flattenNodes, flattenShape, makeNode, nearestOnPath, newId, splitNodes } from './vector.js';
-import { reshapeLine, reshapeRing, crossings } from './reshape.js';
+import { lineSpan, reshapeRing, crossings } from './reshape.js';
 import { allTopShapes, findTopShape, mapShapes } from './doc.js';
 import { loadScript } from './io/loader.js';
 
@@ -401,39 +401,101 @@ export function cutterFromShape(shape, tol = 0.05) {
 /* =================================================================== RESHAPE */
 
 /**
- * Reshape: el contorno de los polígonos `ids` (o líneas) se redibuja con la
- * línea trazada `linePts`, que debe cruzarlo al menos dos veces. En un
- * polígono, entre el primer y el último cruce se queda el trozo MAYOR
+ * Reshape de una LÍNEA por sus nodos: solo cambia el tramo reemplazado; el
+ * resto conserva sus nodos y sus curvas Bézier tal como estaban. `toNodes`
+ * convierte el trozo nuevo ([x, y]) en nodos (por defecto, poligonal).
+ * @returns {Array|null} los nodos nuevos, o null si el trazo no la modifica
+ */
+export function reshapeLineNodes(nodes, linePts, { tol = 0.05, toNodes = null, ...opts } = {}) {
+  if (!nodes || nodes.length < 2) return null;
+  // aplanada tramo a tramo, para saber a qué tramo original pertenece cada punto
+  const flat = [[nodes[0].x, nodes[0].y]];
+  const segOf = [];
+  for (let i = 0; i + 1 < nodes.length; i++) {
+    for (const p of flattenNodes([nodes[i], nodes[i + 1]], false, tol).slice(1)) {
+      flat.push([p[0], p[1]]);
+      segOf.push(i);
+    }
+  }
+  const span = lineSpan(flat, linePts, opts);
+  if (!span) return null;
+
+  // parte la línea en una posición del aplanado, conservando la curva a cada lado
+  const cutAt = (pos, pt) => {
+    if (pos < 1e-9) return { before: [cloneNode(nodes[0])], after: nodes.map(cloneNode) };
+    if (pos > flat.length - 1 - 1e-9) return { before: nodes.map(cloneNode), after: [cloneNode(nodes[nodes.length - 1])] };
+    const seg = segOf[Math.min(segOf.length - 1, Math.floor(pos))];
+    const { t } = nearestOnPath([nodes[seg], nodes[seg + 1]], false, { x: pt[0], y: pt[1] });
+    if (t < 1e-6) return { before: nodes.slice(0, seg + 1).map(cloneNode), after: nodes.slice(seg).map(cloneNode) };
+    if (t > 1 - 1e-6) return { before: nodes.slice(0, seg + 2).map(cloneNode), after: nodes.slice(seg + 1).map(cloneNode) };
+    const all = splitNodes(nodes, false, seg, t);
+    return { before: all.slice(0, seg + 2).map(cloneNode), after: all.slice(seg + 1).map(cloneNode) };
+  };
+  const mid = span.mid;
+  const head = span.from == null ? null : cutAt(span.from, mid[0]).before;
+  const tail = span.to == null ? null : cutAt(span.to, mid[mid.length - 1]).after;
+  if (head) mid[0] = [head[head.length - 1].x, head[head.length - 1].y];
+  if (tail) mid[mid.length - 1] = [tail[0].x, tail[0].y];
+
+  const fresh = toNodes ? toNodes(mid) : mid.map(([x, y]) => makeNode(x, y));
+  if (!fresh || fresh.length < 2) return null;
+  const out = fresh.map(cloneNode);
+  // en cada unión se funden los dos nodos: la manija de afuera es la de antes y la de adentro, la del trozo nuevo
+  if (head) out.splice(0, 1, ...head.slice(0, -1), { ...head[head.length - 1], hOut: out[0].hOut, smooth: false });
+  if (tail) out.splice(-1, 1, { ...tail[0], hIn: out[out.length - 1].hIn, smooth: false }, ...tail.slice(1));
+  return out;
+}
+
+/**
+ * Reshape: el contorno de los polígonos `ids` (o las líneas) se redibuja con la
+ * línea trazada `linePts`. En un polígono debe cruzarlo al menos dos veces, y
+ * entre el primer y el último cruce se queda el trozo MAYOR
  * (`keep: 'larger'`): si la línea sale y vuelve a entrar el polígono CRECE, y
  * si lo atraviesa se RECORTA el lado pequeño. `keep: 'smaller'` lo invierte.
  * Los huecos no se tocan; las curvas del contorno se aplanan (tolerancia `tol`).
- * Sin `ids`: el primer trazo (de arriba) que la línea cruza al menos dos veces.
+ *
+ * En una LÍNEA se reemplaza el tramo entre los dos contactos; basta que el
+ * trazo parta y termine a menos de `touch` de ella. Si está seleccionada y el
+ * trazo parte sobre ella sin volver, se redibuja (o prolonga) esa punta;
+ * `keep: 'smaller'` elige la otra. `rawPts` es el trazo sin simplificar y
+ * `toNodes` lo suaviza.
+ *
+ * Sin `ids`, o si lo seleccionado no se modifica: el primer trazo (de arriba)
+ * que la línea sí modifica.
  * @returns {{ doc, ids, changed }|{ error }}
  */
-export function reshapeShapes(doc, ids, linePts, { tol = 0.05, keep = 'larger' } = {}) {
+export function reshapeShapes(doc, ids, linePts, { tol = 0.05, keep = 'larger', touch = 0, rawPts = null, toNodes = null } = {}) {
   if (!linePts || linePts.length < 2) return { error: 'Traza una línea que cruce el contorno al menos dos veces' };
-  const cands = editablePaths(doc, ids, { visibleOnly: !ids });
-  if (!ids) cands.reverse(); // el de arriba primero
-  let next = doc;
-  const out = [];
-  for (const shape of cands) {
-    const pts = flattenNodes(shape.nodes, !!shape.closed, tol).map((p) => [p[0], p[1]]);
-    let ring = pts;
-    if (shape.closed && ring.length > 1) {
+  const reshaped = (shape, openEnd) => {
+    if (!shape.closed) return reshapeLineNodes(shape.nodes, rawPts || linePts, { tol, touch, openEnd, flip: keep === 'smaller', toNodes });
+    if (openEnd) return null;
+    let ring = flattenNodes(shape.nodes, true, tol).map((p) => [p[0], p[1]]);
+    if (ring.length > 1) {
       const a = ring[0];
       const b = ring[ring.length - 1];
       if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9) ring = ring.slice(0, -1);
     }
-    const res = shape.closed ? reshapeRing(ring, linePts, { keep }) : reshapeLine(ring, linePts);
-    if (!res) continue;
-    const nodes = res.map(([x, y]) => makeNode(x, y));
-    next = mapShapes(next, [shape.id], (s) => {
-      const { freehand, ...rest } = s;
-      return { ...rest, nodes };
-    });
-    out.push(shape.id);
-    if (!ids) break;
-  }
-  if (!out.length) return { error: 'La línea no cruza el contorno al menos dos veces (sal del polígono y vuelve a entrar, o atraviésalo)' };
-  return { doc: next, ids: out, changed: out.length };
+    return reshapeRing(ring, linePts, { keep })?.map(([x, y]) => makeNode(x, y)) || null;
+  };
+  const run = (cands, { openEnd = false, one = false } = {}) => {
+    let next = doc;
+    const out = [];
+    for (const shape of cands) {
+      const nodes = reshaped(shape, openEnd);
+      if (!nodes) continue;
+      next = mapShapes(next, [shape.id], (s) => {
+        const { freehand, ...rest } = s;
+        return { ...rest, nodes };
+      });
+      out.push(shape.id);
+      if (one) break;
+    }
+    return out.length ? { doc: next, ids: out, changed: out.length } : null;
+  };
+  const chosen = ids ? editablePaths(doc, ids) : [];
+  const res =
+    run(chosen) ||
+    run(chosen, { openEnd: true, one: true }) ||
+    run(editablePaths(doc, null, { visibleOnly: true }).reverse().filter((s) => !ids?.has(s.id)), { one: true });
+  return res || { error: 'Reshape: el trazo debe partir y terminar sobre la línea (o cruzar dos veces el contorno del polígono). Para redibujar una punta, selecciona la línea y parte sobre ella' };
 }
