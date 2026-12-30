@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v120
+
+Importar .ai en iPad e iPhone: el selector de archivos se abre sin filtro de tipo en todas las importaciones (.ai, PDF, SVG, GeoPackage, GeoJSON, GeoTIFF, estilos), porque iOS dejaba en gris las extensiones que no conoce. También se puede arrastrar el archivo desde la app Archivos, en pantalla dividida, o desde el escritorio, y soltarlo sobre el dibujo. Al leer un archivo se avisa de inmediato, y si llega vacío o a medio bajar de la nube el mensaje lo dice. En la lista de Google Drive hay un botón para pegar el enlace de un archivo compartido (necesita la clave de API)
+
 ## v119
 
 iPad, iPhone y Safari: «Abrir desde Google Drive» y elegir la carpeta donde guardar ya no usan la ventana de Google, que ahí falla con «No se puede acceder a tu cuenta de Google» porque el sistema le bloquea las cookies. La app muestra su propia lista con los proyectos y archivos que guardó o abrió antes en tu Drive, con buscador; para los demás hay un botón que abre la app Archivos

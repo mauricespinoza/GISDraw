@@ -174,7 +174,9 @@ cliente y la clave de API (ver abajo). Con la sesión iniciada:
   muestra **su propia lista** con los archivos y carpetas que creó o abrió
   antes en tu Drive, en cualquier equipo. Para los demás archivos está «Buscar
   en Archivos…», que abre la app Archivos (con Google Drive en la barra
-  lateral si la app de Drive está instalada).
+  lateral si la app de Drive está instalada). Si esa carpeta no abre: arrastra
+  el archivo desde Archivos en pantalla dividida, o usa «Pegar un enlace de
+  Drive…» (archivo compartido por enlace; necesita la clave de API).
 - Un proyecto abierto desde Drive (Importar → Desde Google Drive)
   se guarda de vuelta en el mismo archivo.
 - El permiso es `drive.file` (más el correo y el nombre para mostrar la

@@ -297,9 +297,15 @@ async function driveFetch(url, { apiKey, useToken }) {
  * si no, la clave de API (solo archivos compartidos por enlace).
  */
 export async function downloadDriveFile({ id, name = null, mimeType = null }, { apiKey = '', onProgress = null } = {}) {
-  const useToken = !!(token && token.expires > Date.now());
+  let useToken = !!(token && token.expires > Date.now());
   if (!name || !mimeType) {
-    const meta = await (await driveFetch(`${API}/${encodeURIComponent(id)}?fields=name,mimeType,size&supportsAllDrives=true`, { apiKey, useToken })).json();
+    const read = async () => (await driveFetch(`${API}/${encodeURIComponent(id)}?fields=name,mimeType,size&supportsAllDrives=true`, { apiKey, useToken })).json();
+    const meta = await read().catch((err) => {
+      // con drive.file la sesión no ve un archivo que la app nunca abrió, aunque esté compartido por enlace: ahí sirve la clave
+      if (!useToken || !apiKey) throw err;
+      useToken = false;
+      return read();
+    });
     name = meta.name;
     mimeType = meta.mimeType;
   }

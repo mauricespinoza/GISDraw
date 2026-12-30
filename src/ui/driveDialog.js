@@ -24,11 +24,12 @@ function itemButton(name, detail, onclick) {
 
 /**
  * Elegir un archivo de la lista.
- * @returns {Promise<{file?: object, local?: boolean, picker?: boolean}|null>}
+ * `all`: partir mostrando todos los archivos; `link`: ofrecer pegar un enlace.
+ * @returns {Promise<{file?: object, local?: boolean, picker?: boolean, link?: boolean}|null>}
  *   `file`: el elegido; `picker`: probar el selector de Google; null: cancelar.
  *   `onLocal` se llama dentro del toque (iOS exige un gesto para abrir Archivos).
  */
-export function chooseDriveFile(files, { onLocal }) {
+export function chooseDriveFile(files, { onLocal, all: showAll = false, link = false }) {
   return new Promise((resolve) => {
     let handle = null;
     const finish = (v) => {
@@ -36,7 +37,7 @@ export function chooseDriveFile(files, { onLocal }) {
       handle.cancel();
     };
     const projects = files.filter((f) => isProjectName(f.name));
-    let all = !projects.length;
+    let all = showAll || !projects.length;
     const search = h('input', { type: 'search', placeholder: 'Buscar por nombre', autocomplete: 'off', spellcheck: false });
     const list = h('div', { class: 'drv-list' });
     const tabs = h('div', { class: 'grow-btns' });
@@ -67,6 +68,7 @@ export function chooseDriveFile(files, { onLocal }) {
           'div',
           { class: 'grow-btns' },
           h('button', { class: 'btn', type: 'button', onclick: () => (onLocal(), finish({ local: true })) }, 'Buscar en Archivos…'),
+          link ? h('button', { class: 'btn', type: 'button', onclick: () => finish({ link: true }) }, 'Pegar un enlace de Drive…') : null,
           h('button', { class: 'btn', type: 'button', onclick: () => finish({ picker: true }) }, 'Probar el selector de Google'),
         ),
       ],
