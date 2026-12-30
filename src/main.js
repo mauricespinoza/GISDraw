@@ -60,7 +60,9 @@ async function importPdfOffThread(buf, opts) {
         w.terminate();
         reject(new Error('worker'));
       };
-      w.postMessage({ buf: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), opts });
+      // la copia se traspasa (no se vuelve a copiar): en el iPad la memoria es poca
+      const copy = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      w.postMessage({ buf: copy, opts }, [copy]);
       w.onmessage = (e) => resolve({ w, data: e.data });
     });
   } catch {
@@ -354,6 +356,7 @@ class App {
     this.buildTopbar();
     this.buildContextMenu();
     this.setupTooltips();
+    this.setupFileDrop();
     this.setupClipboard();
     this.observeSize();
     this.applyMode();
@@ -1224,7 +1227,7 @@ class App {
       item('Illustrator (.ai, .svg) / PDF vectorial, una capa por capa…', () => this.importSvgFile()),
       !gis && item('Imagen (PNG / JPG) como capa de imagen…', () => this.importPlainImage()),
       h('div', { class: 'mh' }, 'Google Drive'),
-      item('Desde Google Drive…', () => this.importFromDrive()),
+      item('Desde Google Drive…', () => this.importFromDrive({ all: true })),
     ].filter(Boolean);
   }
 
@@ -3145,7 +3148,15 @@ class App {
   async importSvgFile(file = null) {
     const [f] = file ? [file] : await pickFiles('.svg,.ai,.pdf,image/svg+xml,application/pdf,application/illustrator,application/postscript');
     if (!f) return;
-    const buf = new Uint8Array(await f.arrayBuffer());
+    this.message(`Leyendo ${f.name}…`, 0);
+    let buf;
+    try {
+      buf = new Uint8Array(await f.arrayBuffer());
+    } catch {
+      buf = new Uint8Array(0);
+    }
+    // un archivo de la nube (Drive, iCloud) que el sistema no terminó de bajar llega vacío o no se deja leer
+    if (!buf.length) throw new Error(`No se pudo leer «${f.name}» porque llegó vacío o no terminó de bajar de la nube. Guárdalo primero en el iPad o el equipo y vuelve a importarlo`);
     const head = new TextDecoder('latin1').decode(buf.subarray(0, 1024));
     const base = f.name.replace(/\.\w+$/, '');
     if (/%PDF-|%!PS-Adobe/.test(head) || /\.(ai|pdf)$/i.test(f.name)) return this.openPdfProject(buf, f.name);
@@ -3154,6 +3165,7 @@ class App {
     const r = importSvg(new TextDecoder().decode(buf), { refScale: doc0.refScale, center: [this.view.cx, this.view.cy] });
     if (r.region) return this.openRegion(r.region, f.name);
     if (r.gisdrawer) {
+      this.message('');
       this.clipboard = r.gisdrawer.shapes;
       return this.pasteInternal(true);
     }
@@ -3588,12 +3600,52 @@ class App {
       case 'qlr':
         return this.applyQmlToLayer(this.history.doc.activeLayerId, f);
       default:
+        // .ai o PDF sin su extensión (pasa al bajarlo de la nube): se reconoce por el contenido
+        if (/%PDF-/.test(await f.slice(0, 1024).text())) return this.importSvgFile(f);
         throw new Error(`No sé importar archivos .${ext || '(sin extensión)'}`);
     }
   }
 
-  /** Google Drive: selector de Google con sesión iniciada, o enlace compartido con la clave de API. */
-  async importFromDrive() {
+  /**
+   * Archivos arrastrados sobre la ventana: del escritorio o, en el iPad, de la
+   * app Archivos en pantalla dividida (no pasa por el selector del sistema).
+   */
+  setupFileDrop() {
+    const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+    document.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    document.addEventListener('drop', async (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); // si no, el navegador abre el archivo y se sale de la app
+      const files = [...e.dataTransfer.files];
+      try {
+        for (const f of files) await this.importFile(f);
+      } catch (err) {
+        this.message(`Error: ${err.message}`, 7000);
+      }
+    });
+  }
+
+  /** Enlace de un archivo de Drive compartido → [{ id }], o null si se cancela. */
+  async askDriveLink(gd) {
+    const link = await askText('Abrir desde Google Drive', '', {
+      label: 'Enlace del archivo',
+      placeholder: 'https://drive.google.com/file/d/…',
+      hint: 'El archivo debe estar compartido con «cualquier persona con el enlace».',
+      validate: (v) => (gd.parseDriveId(v) ? '' : 'No reconozco el enlace de Google Drive.'),
+    });
+    return link ? [{ id: gd.parseDriveId(link) }] : null;
+  }
+
+  /**
+   * Google Drive: selector de Google con sesión iniciada, o enlace compartido
+   * con la clave de API. `all`: en la lista propia, mostrar todos los archivos
+   * y no solo los proyectos.
+   */
+  async importFromDrive({ all = false } = {}) {
     const { googleClientId: clientId, googleApiKey: apiKey } = this.settings;
     if (!clientId && !apiKey) {
       this.message('Primero configura Google Drive (ID de cliente y/o clave de API de Google Cloud)', 6000);
@@ -3602,20 +3654,12 @@ class App {
     const gd = await import('./io/gdrive.js');
     let picked;
     if (clientId && gd.pickerBlocked()) {
-      picked = await this.chooseFromDriveList(gd);
+      picked = await this.chooseFromDriveList(gd, { all });
       if (!picked) return;
     } else if (clientId) picked = await gd.pickDriveFiles({ clientId, apiKey });
     else {
-      const link = await askText('Abrir desde Google Drive', '', {
-        label: 'Enlace del archivo',
-        placeholder: 'https://drive.google.com/file/d/…',
-        hint: 'El archivo debe estar compartido con «cualquier persona con el enlace».',
-        validate: (v) => (gd.parseDriveId(v) ? '' : 'No reconozco el enlace de Google Drive.'),
-      });
-      if (!link) return;
-      const id = gd.parseDriveId(link);
-      if (!id) throw new Error('No reconozco el enlace de Google Drive');
-      picked = [{ id }];
+      picked = await this.askDriveLink(gd);
+      if (!picked) return;
     }
     for (const p of picked) {
       this.message(`Bajando ${p.name || 'archivo'} de Google Drive…`, 0);
@@ -3633,7 +3677,7 @@ class App {
    * no funciona ahí). Devuelve lo elegido, o null si se canceló o se abrió un
    * archivo desde la app Archivos.
    */
-  async chooseFromDriveList(gd) {
+  async chooseFromDriveList(gd, { all = false } = {}) {
     const { googleClientId: clientId, googleApiKey: apiKey } = this.settings;
     await gd.ensureSignedIn(clientId);
     this.updateGoogleButton();
@@ -3649,7 +3693,8 @@ class App {
       pickFiles('')
         .then(([f]) => f && this.importFile(f))
         .catch((err) => this.message(`Error: ${err.message}`, 7000));
-    const r = await chooseDriveFile(files, { onLocal });
+    const r = await chooseDriveFile(files, { onLocal, all, link: !!apiKey });
+    if (r?.link) return this.askDriveLink(gd);
     if (r?.picker) return gd.pickDriveFiles({ clientId, apiKey });
     return r?.file ? [r.file] : null;
   }

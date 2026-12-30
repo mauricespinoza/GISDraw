@@ -69,7 +69,6 @@ export function saveLocal(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-/** Abre el selector de archivos y devuelve los File elegidos. */
 /**
  * iPad / iPhone (también el iPad que se presenta como Mac). En iOS el selector
  * de archivos traduce `accept` a tipos del sistema: una extensión propia como
@@ -91,13 +90,40 @@ export function looksLikeProject(text) {
   }
 }
 
+/**
+ * `accept` que se le pasa al selector. En iPad / iPhone, ninguno salvo para
+ * imágenes: iOS no conoce extensiones como .ai, .gpkg o .qml, y con el filtro
+ * esos archivos quedan en gris y no se pueden elegir.
+ */
+export const pickerAccept = (accept) => (isAppleTouch() && !/^image\//.test(accept) ? '' : accept);
+
+const KNOWN_EXT = /\.(ai|pdf|svg|gpkg|geojson|json|fdproj|zip|gisdrawer|qml|qlr|xml|tiff?|asc|points|csv|png|jpe?g|webp|heic|gif|docx?|xlsx?|pptx?|mp4|mov|mp3)$/i;
+
+/**
+ * Sin filtro se puede tocar cualquier archivo: ¿este es claramente de otro
+ * tipo? (Una extensión desconocida o ausente se deja pasar: el contenido decide.)
+ */
+export function wrongKind(name, accept) {
+  const ext = KNOWN_EXT.exec(name || '')?.[0].toLowerCase();
+  const exts = accept.split(',').filter((a) => a.startsWith('.'));
+  return !!ext && exts.length > 0 && !exts.includes(ext);
+}
+
+/** Abre el selector de archivos y devuelve los File elegidos (ninguno si se cancela). */
 export function pickFiles(accept, multiple = false) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.getElementById('file-input');
-    input.accept = accept;
+    const filter = pickerAccept(accept);
+    input.accept = filter;
     input.multiple = multiple;
     input.value = '';
-    input.onchange = () => resolve([...input.files]);
+    input.oncancel = () => resolve([]);
+    input.onchange = () => {
+      const files = [...input.files];
+      const bad = filter === accept ? null : files.find((f) => wrongKind(f.name, accept));
+      if (bad) reject(new Error(`«${bad.name}» no sirve aquí; elige un archivo ${accept.split(',').filter((a) => a.startsWith('.')).join(', ')}`));
+      else resolve(files);
+    };
     input.click();
   });
 }

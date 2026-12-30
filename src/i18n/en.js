@@ -1777,4 +1777,7 @@ export default {
 "Mi unidad": "My Drive",
 "Crear": "Create",
 "Proyectos": "Projects",
+"Pegar un enlace de Drive…": "Paste a Drive link…",
+"«{}» no sirve aquí; elige un archivo {}": "“{}” does not work here; choose a {} file",
+"No se pudo leer «{}» porque llegó vacío o no terminó de bajar de la nube. Guárdalo primero en el iPad o el equipo y vuelve a importarlo": "Could not read “{}” because it arrived empty or did not finish downloading from the cloud. Save it to the iPad or computer first and import it again",
 };
