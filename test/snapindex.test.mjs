@@ -36,5 +36,6 @@ for (let k = 0; k < 2000; k++) {
   n++;
 }
 const edges = (g) => [...g.values()].reduce((s, v) => s + v.edges.length, 0);
-assert.equal(edges(buildGraph(idx, { tol: 0.4 })), edges(buildGraph(b, { tol: 0.4 })));
+// sin fusión de vértices el grafo es el mismo; con tolerancia depende del orden, y por eso el Trace rehace el índice (editor.traceFor)
+assert.equal(edges(buildGraph(idx)), edges(buildGraph(b)));
 console.log(`${n + 1} comprobaciones OK`);

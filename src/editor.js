@@ -2313,6 +2313,9 @@ export class Editor {
    * parece más corto) y no vuelve a pasar por los vértices ya puestos.
    */
   traceFor(prevSnap, snap, { alt = false, preview = false } = {}) {
+    // el grafo funde vértices en el orden de los segmentos: con formas reemplazadas en el
+    // índice se rehace entero, para que el camino no dependa de lo que se editó antes
+    if (this._snapBase?.dead) this._snapBase = null;
     const a = this.liveSnap(prevSnap);
     const b = this.liveSnap(snap);
     if (!a || !b) return null;
