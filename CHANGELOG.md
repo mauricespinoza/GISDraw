@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v122
+
+iPad con Apple Pencil: la palma ya no mueve el dibujo. Todo lo que se apoya mientras el lápiz está en la pantalla, cerca de ella o recién levantado se ignora hasta que se levanta: no desplaza, no hace zoom, no corta el trazo, no cambia de herramienta ni deshace. Si la palma baja antes que el lápiz y alcanza a mover la vista, esta vuelve a su lugar. Los dedos siguen moviendo y haciendo zoom cuando no estás dibujando, y un dedo apoyado mientras arrastras con el lápiz sigue sirviendo de Mayús. Lo mismo en la lámina (Layout)
+
 ## v121
 
 Más fluida, sobre todo con mapas y figuras pesados. Al arrastrar un objeto o editar un nodo se redibuja solo ese objeto y no toda la capa; desplazar y hacer zoom mueven lo ya dibujado sin rehacerlo; seleccionar, deshacer, terminar un trazo de lápiz y cambiar la opacidad responden antes, y el guardado automático ya no traba la app (espera a que termines de arrastrar). El dibujo, las exportaciones y los proyectos guardados no cambian

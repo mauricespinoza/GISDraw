@@ -12,6 +12,9 @@
  *    herramienta activa y vuelve a Selección. Así la palma o un dedo
  *    apoyado nunca dibujan por error. Para pantallas táctiles sin lápiz hay un
  *    ajuste "el dedo dibuja".
+ *  - Palma: lo que se apoya mientras se usa el lápiz se ignora hasta que se
+ *    levanta (palm.js); si alcanzó a mover la vista antes de que bajara el
+ *    lápiz, la vista vuelve a donde estaba.
  *  - Ratón: botón izquierdo = herramienta, central o barra espaciadora =
  *    desplazar, derecho = terminar el trazo en curso (como en QGIS) o, sin
  *    trazo en curso, menú contextual; rueda = zoom; en trackpad, dos dedos
@@ -35,6 +38,7 @@ import { nodeInto } from './tidy.js';
 import { defaultStyle, defaultTextStyle, nodesD, shapeD, esc, textMeasurer } from './style.js';
 import { paperUnits } from './view.js';
 import { sameItems } from './keyedSvg.js';
+import { PalmGuard } from './palm.js';
 import {
   makeEllipsePath,
   makeNode,
@@ -100,6 +104,8 @@ const GUIDE_PX = 6; // snap ligero a guías de alineación
 const TAP_MS = 350;
 const TAP_MOVE = 8;
 const LONG_PRESS_MS = 550;
+const NAV_SLOP = 14; // px que debe moverse un gesto de dedos para mover la vista, si se está usando el lápiz
+const NAV_UNDO_MS = 1500; // el lápiz baja antes de esto: lo que movió el toque era la palma acomodándose
 const ROTATE_DEADZONE_DEG = 7; // giro de los dos dedos antes de que la vista empiece a rotar
 const NORTH_SNAP_DEG = 4; // la vista se pega al norte arriba dentro de este margen
 const MIN_TEXT_PX = 16; // tamaño mínimo en pantalla de un texto nuevo
@@ -133,6 +139,7 @@ export class Editor {
     this.activeNode = null; // {id, ring: -1|holeIndex, index}
     this.addMode = false; // "añadir a la selección" para el dedo/lápiz
     this.pointers = new Map();
+    this.palm = new PalmGuard();
     this.drag = null;
     this.spaceDown = false;
     this.clipboard = [];
@@ -606,13 +613,13 @@ export class Editor {
     });
     // doble toque con lápiz o dedo: Safari/iPad no envía `dblclick` para ellos
     h.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return;
+      if (e.pointerType === 'mouse' || this.pointers.get(e.pointerId)?.palm) return;
       this.tapDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
     });
     h.addEventListener('pointerup', (e) => {
       const d = this.tapDown;
-      this.tapDown = null;
       if (e.pointerType === 'mouse' || !d || d.id !== e.pointerId) return;
+      this.tapDown = null;
       const now = performance.now();
       if (now - d.t > 500 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) return this.lastTapUp && (this.lastTapUp = null);
       const lt = this.lastTapUp;
@@ -647,7 +654,41 @@ export class Editor {
 
   /** ¿Hay un dedo apoyado mientras el lápiz arrastra? Hace las veces de Mayús. */
   fingerHeld(e) {
-    return e?.pointerType === 'pen' && [...this.pointers.values()].some((q) => q.type === 'touch');
+    if (e?.pointerType !== 'pen') return false;
+    // la palma entera suele llegar como varios contactos, o como uno muy grande: eso no es el modificador
+    const touches = [...this.pointers.values()].filter((q) => q.type === 'touch');
+    return touches.length === 1 && !touches[0].big;
+  }
+
+  /** Dedos apoyados a propósito (sin la palma). */
+  fingers() {
+    return [...this.pointers.values()].filter((q) => q.type === 'touch' && !q.palm);
+  }
+
+  /** Los toques apoyados resultaron ser la palma: se ignoran hasta que se levanten y se deshace lo que movieron recién. */
+  rejectTouches() {
+    const touches = this.fingers();
+    if (!touches.length) return;
+    for (const q of touches) q.palm = true;
+    this.tapSession = null;
+    this.clearLongPress();
+    const nav = this.drag?.nav;
+    if (!nav) return;
+    this.drag = null;
+    if (performance.now() - nav.t < NAV_UNDO_MS) this.restoreNav(nav);
+  }
+
+  /** Dónde estaba la vista al empezar un gesto con dedos (el pellizco hereda el del primer dedo). */
+  navStart() {
+    const { cx, cy, mpp, rot } = this.view;
+    return this.drag?.nav || { t: performance.now(), cx, cy, mpp, rot };
+  }
+
+  restoreNav({ cx, cy, mpp, rot }) {
+    const v = this.view;
+    v.setRot(rot);
+    Object.assign(v, { cx, cy, mpp });
+    v.emit();
   }
 
   isToolPointer(e) {
@@ -662,21 +703,28 @@ export class Editor {
     } catch {
       /* puntero sintético o ya liberado: no hace falta capturarlo */
     }
+    this.palm.track(e);
+    if (e.pointerType === 'pen') this.rejectTouches(); // antes de ubicar el punto: puede devolver la vista a su lugar
     const sp = this.screenPoint(e);
-    this.pointers.set(e.pointerId, { sp, hp: this.hostPoint(e), type: e.pointerType, t: performance.now(), start: sp });
+    const touch = e.pointerType === 'touch';
+    // (con «el dedo dibuja» el tamaño no cuenta: un dedo gordo también dibuja)
+    const big = touch && !this.settings.fingerDraws && this.palm.isBig(e);
+    // con la palma apoyada, los contactos que se le suman también son de la palma
+    const palm = touch && (big || this.palm.nearPen() || [...this.pointers.values()].some((q) => q.palm));
+    this.pointers.set(e.pointerId, { sp, hp: this.hostPoint(e), type: e.pointerType, t: performance.now(), start: sp, palm, big });
+    // la palma no desplaza, ni toca, ni abre menús. Un solo contacto mientras el lápiz
+    // arrastra es además el modificador (como Mayús) para mover recto
+    if (palm) {
+      this.clearLongPress();
+      return;
+    }
     // toque de varios dedos (dos = deshacer, tres = rehacer): se sigue desde que baja el primer dedo
     if (e.pointerType === 'touch') {
-      const n = [...this.pointers.values()].filter((q) => q.type === 'touch').length;
+      const n = this.fingers().length;
       if (!this.tapSession) this.tapSession = { t0: performance.now(), max: n, moved: false };
       else this.tapSession.max = Math.max(this.tapSession.max, n);
     }
     if (e.pointerType === 'pen') this.penSeen = true;
-    // un dedo que se apoya mientras el lápiz arrastra no desplaza ni abre menús: es el
-    // modificador (como Mayús) para mover recto
-    if (e.pointerType === 'touch' && this.drag?.pen != null && [...this.pointers.values()].filter((q) => q.type === 'touch').length === 1) {
-      this.clearLongPress();
-      return;
-    }
     this.inputType = e.pointerType;
     this.onPointerStart?.();
 
@@ -688,17 +736,18 @@ export class Editor {
     }
 
     // dos dedos: gesto de cámara, cancela lo que hubiera empezado el primero
-    const touches = [...this.pointers.values()].filter((p) => p.type === 'touch');
+    const touches = this.fingers();
     if (touches.length >= 2) {
       this.clearLongPress();
+      const nav = this.navStart();
       if (this.drag && this.drag.mode !== 'pinch') this.cancelDrag();
       const [a, b] = touches;
-      this.drag = { mode: 'pinch', ...pinchState(a, b), turned: 0, rotating: false };
+      this.drag = { mode: 'pinch', ...pinchState(a, b), turned: 0, rotating: false, nav, hold: this.palm.session };
       return;
     }
 
     if (e.pointerType === 'mouse' && (e.button === 1 || (e.button === 0 && this.spaceDown))) {
-      this.drag = { mode: 'pan', last: sp };
+      this.drag = { mode: 'pan', id: e.pointerId, last: sp };
       e.preventDefault();
       return;
     }
@@ -708,7 +757,8 @@ export class Editor {
       return;
     }
     if (this.tool === 'pan' || (!this.isToolPointer(e) && e.pointerType === 'touch')) {
-      this.drag = { mode: 'pan', last: sp, fingerTap: e.pointerType === 'touch', start: sp, t: performance.now() };
+      this.drag = { mode: 'pan', id: e.pointerId, last: sp, fingerTap: touch, start: sp, t: performance.now() };
+      if (touch) Object.assign(this.drag, { nav: this.navStart(), hold: this.palm.session });
       return;
     }
     // el lápiz baja con un dedo ya apoyado: lo que empezó el dedo (desplazar) se deja y el
@@ -722,13 +772,20 @@ export class Editor {
   }
 
   onMove(e) {
-    if (e.pointerType) this.inputType = e.pointerType;
+    this.palm.track(e);
     const sp = this.screenPoint(e);
     const p = this.pointers.get(e.pointerId);
     if (p) {
       p.sp = sp;
       p.hp = this.hostPoint(e);
+      // la palma se va apoyando de a poco: el contacto crece después de bajar
+      if (p.type === 'touch' && !p.big && !this.settings.fingerDraws && this.palm.isBig(e)) {
+        p.big = true;
+        this.rejectTouches();
+      }
+      if (p.palm) return;
     }
+    if (e.pointerType) this.inputType = e.pointerType;
     if (p && this.tapSession && Math.hypot(sp[0] - p.start[0], sp[1] - p.start[1]) > 14) this.tapSession.moved = true;
     if (this.lp && this.lp.id === e.pointerId && Math.hypot(sp[0] - this.lp.sp[0], sp[1] - this.lp.sp[1]) > TAP_MOVE) this.clearLongPress();
     const d = this.drag;
@@ -736,10 +793,17 @@ export class Editor {
     if (d?.pen != null && e.pointerId !== d.pen) return;
 
     if (d?.mode === 'pinch') {
-      const touches = [...this.pointers.values()].filter((q) => q.type === 'touch');
+      const touches = this.fingers();
       if (touches.length < 2) return;
       const [a, b] = touches;
       const g = pinchState(a, b);
+      if (d.hold) {
+        const turned = Math.abs(((g.angle - d.angle + 540) % 360) - 180);
+        if (turned < ROTATE_DEADZONE_DEG && Math.max(Math.abs(g.dist - d.dist), Math.hypot(g.mid[0] - d.mid[0], g.mid[1] - d.mid[1])) < NAV_SLOP) return;
+        d.hold = false;
+        Object.assign(d, g); // se sigue desde aquí, sin salto
+        return;
+      }
       const v = this.view;
       // desplazar y hacer zoom: en coordenadas de pantalla, pasadas al escenario (que puede estar girado)
       const rad = (v.rot * Math.PI) / 180;
@@ -772,6 +836,13 @@ export class Editor {
       return;
     }
     if (d?.mode === 'pan') {
+      if (d.id !== e.pointerId) return; // el lápiz en hover no arrastra el mapa que mueve un dedo
+      if (d.hold) {
+        if (Math.hypot(sp[0] - d.start[0], sp[1] - d.start[1]) < NAV_SLOP) return;
+        d.hold = false;
+        d.last = sp;
+        return;
+      }
       this.view.panBy(sp[0] - d.last[0], sp[1] - d.last[1]);
       d.last = sp;
       return;
@@ -803,19 +874,29 @@ export class Editor {
   }
 
   onUp(e, cancelled = false) {
+    this.palm.track(e);
     if (this.lp?.id === e.pointerId) this.clearLongPress();
     const p = this.pointers.get(e.pointerId);
     this.pointers.delete(e.pointerId);
+    if (p?.palm) return;
     this.endTapSession(cancelled);
     const d = this.drag;
     if (!d) return;
     // soltar el dedo modificador no termina el arrastre del lápiz
     if (d.pen != null && e.pointerId !== d.pen) return;
+    // el sistema anuló el toque (así descarta iPadOS la palma): la vista vuelve a donde estaba
+    if (cancelled && d.nav && p?.type === 'touch' && this.palm.session) {
+      this.rejectTouches();
+      this.drag = null;
+      this.restoreNav(d.nav);
+      return;
+    }
     if (d.mode === 'pinch') {
-      if ([...this.pointers.values()].filter((q) => q.type === 'touch').length < 2) this.drag = null;
+      if (this.fingers().length < 2) this.drag = null;
       return;
     }
     if (d.mode === 'pan') {
+      if (d.id !== e.pointerId) return;
       this.drag = null;
       // toque corto con el dedo = seleccionar
       if (d.fingerTap && !cancelled && p) {
@@ -840,7 +921,7 @@ export class Editor {
    */
   endTapSession(cancelled) {
     const ts = this.tapSession;
-    if (!ts || [...this.pointers.values()].some((q) => q.type === 'touch')) return;
+    if (!ts || this.fingers().length) return;
     this.tapSession = null;
     const now = performance.now();
     if (cancelled || ts.moved || ts.max < 2 || ts.max > 3 || now - ts.t0 > 380) return;
