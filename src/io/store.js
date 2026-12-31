@@ -4,6 +4,8 @@
  * id, para no reescribir megas en cada guardado del dibujo.
  */
 
+import { packDoc, unpackDoc } from './docPack.js';
+
 const DB = 'gisdrawer';
 const VERSION = 1;
 
@@ -31,8 +33,8 @@ async function tx(store, mode, f) {
   });
 }
 
-export const saveDoc = (doc) => tx('docs', 'readwrite', (s) => s.put(doc, 'current')).catch(() => null);
-export const loadDoc = () => tx('docs', 'readonly', (s) => s.get('current')).catch(() => null);
+export const saveDoc = (doc) => tx('docs', 'readwrite', (s) => s.put(packDoc(doc), 'current')).catch(() => null);
+export const loadDoc = () => tx('docs', 'readonly', (s) => s.get('current')).then(unpackDoc).catch(() => null);
 export const saveFile = (id, rec) => tx('files', 'readwrite', (s) => s.put(rec, id)).catch(() => null);
 export const loadFile = (id) => tx('files', 'readonly', (s) => s.get(id)).catch(() => null);
 export const deleteFile = (id) => tx('files', 'readwrite', (s) => s.delete(id)).catch(() => null);

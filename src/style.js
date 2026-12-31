@@ -124,9 +124,13 @@ export const esc = (s) =>
 
 const r2 = (v) => Math.round(v * 100) / 100;
 
-/** `d` de un anillo de nodos ya proyectados a pantalla. */
-export function nodesD(nodes, closed, P) {
+/**
+ * `d` de un anillo de nodos ya proyectados a pantalla. `lod` (px, solo para la
+ * pantalla): los vértices rectos a menos de eso del último dibujado se saltan.
+ */
+export function nodesD(nodes, closed, P, lod = 0) {
   if (!nodes?.length) return '';
+  if (lod > 0 && nodes.length > 8) return nodesDLod(nodes, closed, P, lod);
   const pt = (p) => {
     const q = P(p.x, p.y);
     return `${r2(q[0])} ${r2(q[1])}`;
@@ -138,9 +142,44 @@ export function nodesD(nodes, closed, P) {
   return d;
 }
 
-export function shapeD(shape, P) {
-  let d = nodesD(shape.nodes, shape.closed, P);
-  if (shape.closed) for (const h of shape.holes || []) d += nodesD(h, true, P);
+function nodesDLod(nodes, closed, P, lod) {
+  const n = nodes.length;
+  const lod2 = lod * lod;
+  let [lx, ly] = P(nodes[0].x, nodes[0].y);
+  let d = `M${r2(lx)} ${r2(ly)}`;
+  for (let i = 1; i < n; i++) {
+    const a = nodes[i - 1];
+    const b = nodes[i];
+    const [x, y] = P(b.x, b.y);
+    if (!a.hOut && !b.hIn) {
+      // solo entre tramos rectos: el último nodo y los que tienen manijas se dibujan siempre
+      if (i < n - 1 && !b.hOut && !nodes[i + 1].hIn && (x - lx) * (x - lx) + (y - ly) * (y - ly) < lod2) continue;
+      d += `L${r2(x)} ${r2(y)}`;
+    } else {
+      const c1 = a.hOut ? P(a.hOut.x, a.hOut.y) : P(a.x, a.y);
+      const c2 = b.hIn ? P(b.hIn.x, b.hIn.y) : [x, y];
+      d += `C${r2(c1[0])} ${r2(c1[1])} ${r2(c2[0])} ${r2(c2[1])} ${r2(x)} ${r2(y)}`;
+    }
+    lx = x;
+    ly = y;
+  }
+  if (closed) {
+    const a = nodes[n - 1];
+    const b = nodes[0];
+    const [x, y] = P(b.x, b.y);
+    if (!a.hOut && !b.hIn) d += `L${r2(x)} ${r2(y)}Z`;
+    else {
+      const c1 = a.hOut ? P(a.hOut.x, a.hOut.y) : P(a.x, a.y);
+      const c2 = b.hIn ? P(b.hIn.x, b.hIn.y) : [x, y];
+      d += `C${r2(c1[0])} ${r2(c1[1])} ${r2(c2[0])} ${r2(c2[1])} ${r2(x)} ${r2(y)}Z`;
+    }
+  }
+  return d;
+}
+
+export function shapeD(shape, P, lod = 0) {
+  let d = nodesD(shape.nodes, shape.closed, P, lod);
+  if (shape.closed) for (const h of shape.holes || []) d += nodesD(h, true, P, lod);
   return d;
 }
 
@@ -485,9 +524,12 @@ export function wavyPoints(pts, amp, len) {
 
 const ptsD = (pts) => `M${pts.map((p) => `${r2(p[0])} ${r2(p[1])}`).join('L')}`;
 
+/** Los ornamentos de menos de 1,5 px no se dibujan. */
+export const ornamentFits = (s, mmToPx, pxUnit = 1) => 9 * (25.4 / 96) * mmToPx * (s.ornamentSize || 1) >= 1.5 * pxUnit;
+
 export function pathToSvg(shape, ctx, extraAttrs = '') {
   const s = shape.style;
-  let d = shapeD(shape, ctx.P);
+  let d = shapeD(shape, ctx.P, ctx.lod);
   if (!d) return '';
   const wPx = Math.max(0, (s.strokeWidth || 0) * ctx.mmToPx);
   const hasStroke = s.stroke && s.stroke !== 'none' && wPx > 0;
@@ -543,7 +585,7 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
     if (wave) d = ptsD(wave);
     // ornamentos (dientes, tics, flechas): el halo va POR DEBAJO de la traza
     let orn = { halo: '', symbols: '' };
-    if (base && s.ornament && s.ornament !== 'none' && hasStroke && 9 * (25.4 / 96) * ctx.mmToPx * (s.ornamentSize || 1) >= 1.5 * (ctx.pxUnit ?? 1)) {
+    if (base && s.ornament && s.ornament !== 'none' && hasStroke && ornamentFits(s, ctx.mmToPx * (ctx.zoom ?? 1), ctx.pxUnit)) {
       orn = ornamentsSvg(base, s, ctx.mmToPx, s.stroke);
     }
     group.push(orn.halo);

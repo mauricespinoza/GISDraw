@@ -447,6 +447,16 @@ body {
   overflow: visible;
 }
 
+/* capas vectoriales seguidas: se mueven juntas al desplazar (render.js) */
+.layer-run > svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
 #stage > canvas.layer-canvas {
   width: 100%;
   height: 100%;

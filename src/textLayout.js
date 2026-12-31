@@ -200,6 +200,7 @@ export function textCorners(m, ax, ay, rotation = 0) {
 
 /** Ancho de un renglón con la fuente real (lienzo); sin lienzo, una estimación. */
 let measureCtx = null;
+let widths = new Map(); // fuente|texto -> ancho: medir es caro y se repite en cada redibujado
 export function measureText(text, fontPx, family, weight = 400, italic = false) {
   try {
     if (!measureCtx && typeof OffscreenCanvas !== 'undefined') measureCtx = new OffscreenCanvas(1, 1).getContext('2d');
@@ -208,8 +209,16 @@ export function measureText(text, fontPx, family, weight = 400, italic = false) 
     measureCtx = null;
   }
   if (!measureCtx) return text.length * fontPx * 0.56;
-  measureCtx.font = `${italic ? 'italic ' : ''}${weight} ${fontPx}px ${family}`;
-  return measureCtx.measureText(text).width;
+  const font = `${italic ? 'italic ' : ''}${weight} ${fontPx}px ${family}`;
+  const key = `${font}|${text}`;
+  let w = widths.get(key);
+  if (w === undefined) {
+    measureCtx.font = font;
+    w = measureCtx.measureText(text).width;
+    if (widths.size > 20000) widths = new Map();
+    widths.set(key, w);
+  }
+  return w;
 }
 
 /** Estimación sin lienzo (pruebas y cajas aproximadas): 0,56 em por carácter. */

@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v121
+
+Más fluida, sobre todo con mapas y figuras pesados. Al arrastrar un objeto o editar un nodo se redibuja solo ese objeto y no toda la capa; desplazar y hacer zoom mueven lo ya dibujado sin rehacerlo; seleccionar, deshacer, terminar un trazo de lápiz y cambiar la opacidad responden antes, y el guardado automático ya no traba la app (espera a que termines de arrastrar). El dibujo, las exportaciones y los proyectos guardados no cambian
+
 ## v120
 
 Importar .ai en iPad e iPhone: el selector de archivos se abre sin filtro de tipo en todas las importaciones (.ai, PDF, SVG, GeoPackage, GeoJSON, GeoTIFF, estilos), porque iOS dejaba en gris las extensiones que no conoce. También se puede arrastrar el archivo desde la app Archivos, en pantalla dividida, o desde el escritorio, y soltarlo sobre el dibujo. Al leer un archivo se avisa de inmediato, y si llega vacío o a medio bajar de la nube el mensaje lo dice. En la lista de Google Drive hay un botón para pegar el enlace de un archivo compartido (necesita la clave de API)

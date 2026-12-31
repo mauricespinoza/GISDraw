@@ -18,7 +18,7 @@
  */
 
 import { allTopShapes, replaceShapes } from './doc.js';
-import { cubicAt, nearestOnPath, splitNodes } from './vector.js';
+import { cubicAt, hullBox, nearestOnPath, splitNodes } from './vector.js';
 
 const ringsOf = (s) => [{ ring: -1, nodes: s.nodes, closed: !!s.closed }, ...(s.holes || []).map((h, i) => ({ ring: i, nodes: h, closed: true }))];
 const shiftNode = (n, x, y) => {
@@ -257,6 +257,8 @@ export function nodeInto(doc, points, { exclude = null, tol = 0.01, only = null,
   let inserted = 0;
   for (const { layer, shape } of allTopShapes(doc, { visibleOnly: false })) {
     if (shape.id === exclude || (only && !only.has(shape.id)) || skip?.has(shape.id) || shape.type !== 'path' || shape.locked || layer.locked) continue;
+    const hull = hullBox(shape);
+    if (hull && (hull[0] > maxX + tol || hull[2] < minX - tol || hull[1] > maxY + tol || hull[3] < minY - tol)) continue;
     let cur = shape;
     for (const r of ringsOf(shape)) {
       let nodes = r.ring < 0 ? cur.nodes : cur.holes[r.ring];
@@ -277,8 +279,9 @@ export function nodeInto(doc, points, { exclude = null, tol = 0.01, only = null,
       if (bx0 > maxX + tol || bx1 < minX - tol || by0 > maxY + tol || by1 < minY - tol) continue;
       const adds = new Map();
       for (const p of points) {
+        if (p.x < bx0 - tol || p.x > bx1 + tol || p.y < by0 - tol || p.y > by1 + tol) continue; // lejos de este trazo
         if (nodes.some((m) => Math.hypot(m.x - p.x, m.y - p.y) <= tol)) continue; // ya comparten un nodo
-        const near = nearestOnPath(nodes, r.closed, p);
+        const near = nearestOnPath(nodes, r.closed, p, 24, tol);
         if (!near || near.dist > tol || near.t <= 1e-6 || near.t >= 1 - 1e-6) continue;
         const list = adds.get(near.segIndex) || [];
         if (!list.some((a) => Math.hypot(a.x - p.x, a.y - p.y) <= 1e-9)) list.push({ t: near.t, x: p.x, y: p.y });

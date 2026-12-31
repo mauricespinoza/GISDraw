@@ -188,28 +188,75 @@ export function polylabel(rings, precision = 1) {
   const bboxCell = cell(minX + width / 2, minY + height / 2, 0);
   if (bboxCell.d > best.d) best = bboxCell;
   let guard = 0;
+  // la cola se mantiene ordenada insertando cada celda en su lugar (después de las iguales)
+  queue.sort((a, b) => a.max - b.max);
+  const enqueue = (c) => {
+    let lo = 0;
+    let hi = queue.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (queue[mid].max <= c.max) lo = mid + 1;
+      else hi = mid;
+    }
+    queue.splice(lo, 0, c);
+  };
   while (queue.length && guard++ < 5000) {
-    queue.sort((a, b) => a.max - b.max);
     const c = queue.pop();
     if (c.d > best.d) best = c;
     if (c.max - best.d <= precision) continue;
     h = c.h / 2;
-    queue.push(cell(c.x - h, c.y - h, h), cell(c.x + h, c.y - h, h), cell(c.x - h, c.y + h, h), cell(c.x + h, c.y + h, h));
+    enqueue(cell(c.x - h, c.y - h, h));
+    enqueue(cell(c.x + h, c.y - h, h));
+    enqueue(cell(c.x - h, c.y + h, h));
+    enqueue(cell(c.x + h, c.y + h, h));
   }
   return { x: best.x, y: best.y, d: best.d };
 }
 
+const poles = new WeakMap(); // forma -> { mpp, dx, dy, d }
+
+/**
+ * Polo de una forma en pantalla. Con `ctx.placeCache` (la pantalla) se guarda
+ * respecto de su primer nodo: al desplazar o editar otra forma no se recalcula.
+ */
+function poleOf(s, ctx, scrRings) {
+  const precision = 1.5 * (ctx.pxUnit ?? 1);
+  if (!ctx.placeCache) return polylabel(scrRings(), precision);
+  const [ox, oy] = ctx.P(s.nodes[0].x, s.nodes[0].y);
+  let c = poles.get(s);
+  if (!c || c.mpp !== ctx.mpp) {
+    const p = polylabel(scrRings(), precision);
+    c = { mpp: ctx.mpp, dx: p.x - ox, dy: p.y - oy, d: p.d };
+    poles.set(s, c);
+  }
+  return { x: ox + c.dx, y: oy + c.dy, d: c.d };
+}
+
 /* --------------------------------------------------------------- colisiones */
 
+/** Cajas ya puestas, en una grilla: con miles de etiquetas no se compara cada una con todas. */
 class Occupancy {
-  constructor() {
-    this.boxes = [];
+  constructor(cell) {
+    this.cell = cell;
+    this.grid = new Map();
+  }
+  cells(b, f) {
+    const c = this.cell;
+    for (let x = Math.floor(b.x0 / c); x <= Math.floor(b.x1 / c); x++) {
+      for (let y = Math.floor(b.y0 / c); y <= Math.floor(b.y1 / c); y++) if (f(`${x},${y}`)) return true;
+    }
+    return false;
   }
   hits(b) {
-    return this.boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
+    return this.cells(b, (k) => this.grid.get(k)?.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0));
   }
   add(b) {
-    this.boxes.push(b);
+    this.cells(b, (k) => {
+      const arr = this.grid.get(k);
+      if (arr) arr.push(b);
+      else this.grid.set(k, [b]);
+      return false;
+    });
   }
 }
 
@@ -271,14 +318,15 @@ function offsetPolyline(pts, d) {
 /**
  * SVG de las etiquetas de todas las capas visibles.
  * @param layers capas vectoriales en orden de pintado (abajo→arriba)
- * @param ctx { P, mmToPx, ptToPx, viewW, viewH, scale, uid }
+ * @param ctx { P, mmToPx, ptToPx, viewW, viewH, scale, uid }; con `parts`
+ *   devuelve { defs, out } (listas de marcado, una por etiqueta) en vez del texto
  */
 export function renderLabels(layers, ctx) {
-  const occ = new Occupancy();
   const out = [];
   const defs = [];
   // los márgenes están pensados en píxeles de pantalla: en la lámina, en mm
   const px = ctx.pxUnit ?? 1;
+  const occ = new Occupancy(Math.max(ctx.viewW, ctx.viewH) / 16 || 100 * px);
   let n = 0;
   // arriba gana: se recorren de la capa superior a la inferior
   for (let li = layers.length - 1; li >= 0; li--) {
@@ -332,12 +380,10 @@ export function renderLabels(layers, ctx) {
       }
 
       if (s.type !== 'path') continue;
-      const rings = flattenShape(s, ctx.mpp * 0.5).map((r) => ({ ...r, scr: r.pts.map(([x, y]) => ctx.P(x, y)) }));
-      if (!rings.length || rings[0].scr.length < 2) continue;
+      const project = () => flattenShape(s, ctx.mpp * 0.5).map((r) => ({ ...r, scr: r.pts.map(([x, y]) => ctx.P(x, y)) }));
 
-      if (s.closed && cfg.placement !== 'curved') {
-        const scrRings = rings.map((r) => r.scr);
-        const pl = polylabel(scrRings, 1.5 * px);
+      if (s.closed && cfg.placement !== 'curved' && s.nodes.length > 1) {
+        const pl = poleOf(s, ctx, () => project().map((r) => r.scr));
         if (pl.d < Math.min(tw, th) * 0.2 && cfg.avoidOverlap) continue; // polígono muy chico a esta escala
         const box = { x0: pl.x - tw / 2 - pad, y0: pl.y - th / 2 - pad, x1: pl.x + tw / 2 + pad, y1: pl.y + th / 2 + pad };
         if (offscreen(box, ctx)) continue;
@@ -348,6 +394,8 @@ export function renderLabels(layers, ctx) {
       }
 
       // líneas (o contorno de polígono con placement curvo)
+      const rings = project();
+      if (!rings.length || rings[0].scr.length < 2) continue;
       let pts = rings[0].scr;
       const total = polylineLength(pts);
       const need = tw + fs * 0.6;
@@ -402,6 +450,7 @@ export function renderLabels(layers, ctx) {
       }
     }
   }
+  if (ctx.parts) return { defs, out };
   return `<defs>${defs.join('')}</defs>${out.join('')}`;
 }
 
@@ -414,12 +463,13 @@ function anchorOf(s, ctx) {
     return { x, y, r: s.type === 'point' ? ((s.style?.pointSize || 2.5) * ctx.mmToPx) / 2 : 0 };
   }
   if (s.type !== 'path') return null;
-  const rings = flattenShape(s, ctx.mpp * 0.5).map((r) => r.pts.map(([x, y]) => ctx.P(x, y)));
-  if (!rings.length || rings[0].length < 2) return null;
-  if (s.closed) {
-    const pl = polylabel(rings, 1.5 * (ctx.pxUnit ?? 1));
+  const project = () => flattenShape(s, ctx.mpp * 0.5).map((r) => r.pts.map(([x, y]) => ctx.P(x, y)));
+  if (s.closed && s.nodes.length > 1) {
+    const pl = poleOf(s, ctx, project);
     return { x: pl.x, y: pl.y, r: 0 };
   }
+  const rings = project();
+  if (!rings.length || rings[0].length < 2) return null;
   const pts = rings[0];
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
