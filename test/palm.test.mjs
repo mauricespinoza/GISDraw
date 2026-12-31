@@ -150,7 +150,7 @@ const slide = (touch, id, x, y, dx = 60, dy = 40) => {
   const v0 = at();
   touch('down', 2, 400, 450, { width: 40, height: 40 });
   slide(touch, 2, 400, 450);
-  touch('move', 2, 470, 490, { width: 120, height: 90 });
+  touch('move', 2, 470, 490, { width: 140, height: 90 });
   slide(touch, 2, 470, 490);
   assert.deepEqual(at(), v0);
 }
@@ -161,6 +161,52 @@ const slide = (touch, id, x, y, dx = 60, dy = 40) => {
   const v1 = at();
   pen('move', 1, 900, 100);
   assert.deepEqual(at(), v1);
+}
+const pinch = (touch, a, b, d = 80) => {
+  touch('down', a, 400, 400, { isPrimary: true });
+  touch('down', b, 500, 400);
+  for (let i = 1; i <= 10; i++) {
+    touch('move', a, 400 - (d * i) / 20, 400);
+    touch('move', b, 500 + (d * i) / 20, 400);
+  }
+};
+{ // pellizco a propósito con el lápiz recién levantado, o en la mano y en hover
+  for (const hover of [false, true]) {
+    const { view, pen, touch, wait } = setup();
+    pen('down', 1, 300, 300);
+    pen('up', 1, 300, 300);
+    if (hover) { wait(3000); pen('move', 1, 700, 200, { buttons: 0 }); }
+    const mpp = view.mpp;
+    pinch(touch, 2, 3);
+    assert.ok(view.mpp < mpp * 0.75, `zoom ${view.mpp / mpp}`);
+  }
+}
+{ // se perdió el aviso de que se levantó el lápiz, y el de un toque: no bloquean el zoom
+  const { view, pen, touch } = setup();
+  pen('down', 1, 300, 300, { buttons: 1 });
+  touch('down', 9, 600, 600);
+  pen('move', 1, 700, 200, { buttons: 0 });
+  const mpp = view.mpp;
+  pinch(touch, 2, 3);
+  assert.ok(view.mpp < mpp * 0.75);
+}
+{ // pulgar ancho
+  const { view, pen, touch, wait } = setup();
+  pen('down', 1, 300, 300);
+  pen('up', 1, 300, 300);
+  wait(700);
+  const mpp = view.mpp;
+  pinch((t, id, x, y, o) => touch(t, id, x, y, { width: 95, height: 95, ...o }), 2, 3);
+  assert.ok(view.mpp < mpp * 0.75);
+}
+{ // la palma apoyada mientras se dibujaba no hace zoom ni al levantar el lápiz
+  const { pen, touch, at } = setup();
+  const v0 = at();
+  pen('down', 1, 300, 300);
+  pinch(touch, 2, 3);
+  pen('up', 1, 300, 300);
+  slide(touch, 3, 540, 400, 90, 60);
+  assert.deepEqual(at(), v0);
 }
 { // un dedo apoyado mientras el lápiz arrastra = Mayús (v89)
   const { ed, pen, touch } = setup('line');

@@ -104,6 +104,8 @@ const GUIDE_PX = 6; // snap ligero a guías de alineación
 const TAP_MS = 350;
 const TAP_MOVE = 8;
 const LONG_PRESS_MS = 550;
+const PINCH_SLOP = 6; // px que deben separarse o juntarse los dedos para que empiece el zoom
+const PINCH_CLEAR = 20; // ídem, para creerle a dos toques que podían ser la palma
 const NAV_SLOP = 14; // px que debe moverse un gesto de dedos para mover la vista, si se está usando el lápiz
 const NAV_UNDO_MS = 1500; // el lápiz baja antes de esto: lo que movió el toque era la palma acomodándose
 const ROTATE_DEADZONE_DEG = 7; // giro de los dos dedos antes de que la vista empiece a rotar
@@ -666,7 +668,9 @@ export class Editor {
   }
 
   /** Los toques apoyados resultaron ser la palma: se ignoran hasta que se levanten y se deshace lo que movieron recién. */
-  rejectTouches() {
+  rejectTouches(pen = false) {
+    // lo que estaba apoyado mientras el lápiz escribe ya no puede pasar a ser un gesto
+    if (pen) for (const q of this.pointers.values()) if (q.type === 'touch') q.hard = true;
     const touches = this.fingers();
     if (!touches.length) return;
     for (const q of touches) q.palm = true;
@@ -676,6 +680,21 @@ export class Editor {
     if (!nav) return;
     this.drag = null;
     if (performance.now() - nav.t < NAV_UNDO_MS) this.restoreNav(nav);
+  }
+
+  /**
+   * Dos toques que se tomaron por la palma (el lápiz estaba cerca o recién
+   * levantado) pero que se separan o se juntan: es un pellizco a propósito.
+   */
+  acceptPinch() {
+    if (this.palm.penDown || this.drag) return;
+    const two = [...this.pointers.values()].filter((q) => q.type === 'touch' && !q.hard);
+    if (two.length !== 2) return;
+    const [a, b] = two;
+    const g = pinchState(a, b);
+    if (Math.abs(g.dist - Math.hypot(a.hp0[0] - b.hp0[0], a.hp0[1] - b.hp0[1])) < PINCH_CLEAR) return;
+    a.palm = b.palm = false;
+    this.drag = { mode: 'pinch', ...g, turned: 0, rotating: false, nav: this.navStart() };
   }
 
   /** Dónde estaba la vista al empezar un gesto con dedos (el pellizco hereda el del primer dedo). */
@@ -704,14 +723,17 @@ export class Editor {
       /* puntero sintético o ya liberado: no hace falta capturarlo */
     }
     this.palm.track(e);
-    if (e.pointerType === 'pen') this.rejectTouches(); // antes de ubicar el punto: puede devolver la vista a su lugar
+    if (e.pointerType === 'pen') this.rejectTouches(true); // antes de ubicar el punto: puede devolver la vista a su lugar
     const sp = this.screenPoint(e);
     const touch = e.pointerType === 'touch';
+    // primer dedo en la pantalla: los toques que queden anotados se perdieron sin avisar
+    if (touch && e.isPrimary) for (const [id, q] of this.pointers) if (q.type === 'touch' && id !== e.pointerId) this.pointers.delete(id);
     // (con «el dedo dibuja» el tamaño no cuenta: un dedo gordo también dibuja)
     const big = touch && !this.settings.fingerDraws && this.palm.isBig(e);
     // con la palma apoyada, los contactos que se le suman también son de la palma
     const palm = touch && (big || this.palm.nearPen() || [...this.pointers.values()].some((q) => q.palm));
-    this.pointers.set(e.pointerId, { sp, hp: this.hostPoint(e), type: e.pointerType, t: performance.now(), start: sp, palm, big });
+    const hp = this.hostPoint(e);
+    this.pointers.set(e.pointerId, { sp, hp, hp0: hp, type: e.pointerType, t: performance.now(), start: sp, palm, big, pressed: e.buttons > 0, hard: touch && this.palm.penDown });
     // la palma no desplaza, ni toca, ni abre menús. Un solo contacto mientras el lápiz
     // arrastra es además el modificador (como Mayús) para mover recto
     if (palm) {
@@ -773,6 +795,8 @@ export class Editor {
 
   onMove(e) {
     this.palm.track(e);
+    // el lápiz ya se mueve sin tocar y no llegó el aviso de que se levantó: se termina el trazo ahora
+    if (e.pointerType === 'pen' && e.buttons === 0 && this.pointers.get(e.pointerId)?.pressed) this.onUp(e);
     const sp = this.screenPoint(e);
     const p = this.pointers.get(e.pointerId);
     if (p) {
@@ -781,9 +805,12 @@ export class Editor {
       // la palma se va apoyando de a poco: el contacto crece después de bajar
       if (p.type === 'touch' && !p.big && !this.settings.fingerDraws && this.palm.isBig(e)) {
         p.big = true;
-        this.rejectTouches();
+        if (this.drag?.mode !== 'pinch' || this.drag.hold) this.rejectTouches(); // un pellizco en marcha no se corta
       }
-      if (p.palm) return;
+      if (p.palm) {
+        this.acceptPinch();
+        return;
+      }
     }
     if (e.pointerType) this.inputType = e.pointerType;
     if (p && this.tapSession && Math.hypot(sp[0] - p.start[0], sp[1] - p.start[1]) > 14) this.tapSession.moved = true;
@@ -799,7 +826,7 @@ export class Editor {
       const g = pinchState(a, b);
       if (d.hold) {
         const turned = Math.abs(((g.angle - d.angle + 540) % 360) - 180);
-        if (turned < ROTATE_DEADZONE_DEG && Math.max(Math.abs(g.dist - d.dist), Math.hypot(g.mid[0] - d.mid[0], g.mid[1] - d.mid[1])) < NAV_SLOP) return;
+        if (turned < ROTATE_DEADZONE_DEG && Math.abs(g.dist - d.dist) < PINCH_SLOP && Math.hypot(g.mid[0] - d.mid[0], g.mid[1] - d.mid[1]) < NAV_SLOP) return;
         d.hold = false;
         Object.assign(d, g); // se sigue desde aquí, sin salto
         return;
@@ -888,7 +915,7 @@ export class Editor {
     if (cancelled && d.nav && p?.type === 'touch' && this.palm.session) {
       this.rejectTouches();
       this.drag = null;
-      this.restoreNav(d.nav);
+      if (d.mode === 'pan' || performance.now() - d.nav.t < 400) this.restoreNav(d.nav); // un zoom ya hecho se queda
       return;
     }
     if (d.mode === 'pinch') {

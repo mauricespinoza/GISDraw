@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v123
+
+Zoom con dos dedos otra vez inmediato en el iPad: la v122 lo ignoraba si el lápiz estaba cerca de la pantalla o recién levantado. Ahora dos dedos que se separan o se juntan siempre hacen zoom, salvo mientras el lápiz está dibujando, y la palma apoyada sigue sin mover el dibujo
+
 ## v122
 
 iPad con Apple Pencil: la palma ya no mueve el dibujo. Todo lo que se apoya mientras el lápiz está en la pantalla, cerca de ella o recién levantado se ignora hasta que se levanta: no desplaza, no hace zoom, no corta el trazo, no cambia de herramienta ni deshace. Si la palma baja antes que el lápiz y alcanza a mover la vista, esta vuelve a su lugar. Los dedos siguen moviendo y haciendo zoom cuando no estás dibujando, y un dedo apoyado mientras arrastras con el lápiz sigue sirviendo de Mayús. Lo mismo en la lámina (Layout)
