@@ -23,6 +23,7 @@ import { computeHillshadeImage, drawImageRect, imageRect, imageRectFull } from '
 import { drawBasemap, BASEMAPS } from '../raster/basemap.js';
 import { lonLatBBox } from '../raster/dem.js';
 import { View } from '../view.js';
+import { PalmGuard } from '../palm.js';
 import { h, sec, row, select, num, text, check, btn, color } from './dom.js';
 import { download } from '../io/store.js';
 import { askConfirm, askText } from './dialog.js';
@@ -95,6 +96,7 @@ export class LayoutEditor {
     this.pending = 0;
     this.sel = null; // 'frame' | 'title' | 'legend' | 'north' | 'scalebar' | 'info' | null
     this.geom = null;
+    this.palm = new PalmGuard();
     this.live = { s: 1, tx: 0, ty: 0 }; // transformación en vivo del contenido del mapa (mm de página)
     this.gesture = null;
     this.viewBack = []; // historial de vistas del marco (centro, escala, marco) para ◀ ▶
@@ -448,7 +450,28 @@ export class LayoutEditor {
   }
 
   onDown(e) {
+    this.palm.track(e);
+    // la palma apoyada al usar el lápiz no mueve nada, y el lápiz manda sobre lo que ella empezó
+    if (e.pointerType === 'touch' && (this.palm.nearPen() || this.palm.isBig(e))) return;
+    if (e.pointerType === 'pen' && this.gesture?.touch) this.dropGesture();
     if (!this.geom || (e.pointerType === 'mouse' && e.button > 1)) return;
+    this.activeId = e.pointerId;
+    this.startGesture(e);
+    if (this.gesture) this.gesture.touch = e.pointerType === 'touch';
+  }
+
+  /** Abandona el gesto en curso y deja el mapa como estaba. */
+  dropGesture() {
+    const gs = this.gesture;
+    this.gesture = null;
+    if (gs?.mode === 'pan') {
+      this.live = { ...gs.t0 };
+      this.applyLive();
+    }
+    if (gs) this.schedule(0);
+  }
+
+  startGesture(e) {
     const p = this.mm(e);
     if (this.adding) {
       this.adding = false;
@@ -544,8 +567,9 @@ export class LayoutEditor {
   }
 
   onMove(e) {
+    this.palm.track(e);
     const gs = this.gesture;
-    if (!gs) return;
+    if (!gs || e.pointerId !== this.activeId) return;
     const p = this.mm(e);
     const dx = p[0] - gs.start[0];
     const dy = p[1] - gs.start[1];
@@ -589,12 +613,12 @@ export class LayoutEditor {
   }
 
   onUp(e, cancelled = false) {
+    this.palm.track(e);
+    if (e.pointerId !== this.activeId) return;
     const gs = this.gesture;
+    if (gs && cancelled) return this.dropGesture();
     this.gesture = null;
-    if (!gs || cancelled) {
-      if (gs) this.schedule(0);
-      return;
-    }
+    if (!gs) return;
     if (gs.mode === 'zoombox') {
       this.drawOverlay();
       this.zoomToRect(gs.rect && (gs.rect.w >= 1.5 || gs.rect.h >= 1.5) ? gs.rect : { x: gs.start[0], y: gs.start[1], w: 0, h: 0 }, gs.out);
