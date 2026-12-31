@@ -9,7 +9,7 @@
 
 import { allTopShapes } from './doc.js';
 import { nearestOnPolyline, pointInRing } from './geom.js';
-import { flattenShape, imageCorners, shapeBBox } from './vector.js';
+import { flattenShape, hullBox, imageCorners, shapeBBox } from './vector.js';
 import { layoutText } from './textLayout.js';
 import { textMeasurer } from './style.js';
 
@@ -90,17 +90,28 @@ export function shapeDistance(shape, sp, view, units) {
   }
 }
 
+/** Descarte rápido: la caja del trazo (con su grosor) queda a más de `tol` px del punto. */
+function outOfReach(shape, sp, view, units, tol) {
+  const b = hullBox(shape);
+  if (!b) return false;
+  const [x0, y0] = view.toScreen(b[0], b[3]);
+  const [x1, y1] = view.toScreen(b[2], b[1]);
+  const reach = tol + ((shape.style?.strokeWidth || 0) * units.mmToPx) / 2 + 1;
+  return sp[0] < x0 - reach || sp[0] > x1 + reach || sp[1] < y0 - reach || sp[1] > y1 + reach;
+}
+
 /** Forma de primer nivel más cercana bajo el punto, priorizando la de más arriba. */
 export function pickShape(doc, sp, view, units, tol = HIT_TOL.pen, { includeLocked = false } = {}) {
   const all = allTopShapes(doc, { unlockedOnly: !includeLocked });
   let best = null;
   for (let i = all.length - 1; i >= 0; i--) {
     const { shape, layer } = all[i];
+    if (outOfReach(shape, sp, view, units, tol)) continue;
     const d = shapeDistance(shape, sp, view, units);
     if (d > tol) continue;
     // la de más arriba gana salvo que otra esté claramente más cerca
     if (!best || d < best.d - 1) best = { shape, layer, d };
-    if (d === 0 && !best) break;
+    if (best && best.d <= 1) break; // ninguna de más abajo puede ganarle
   }
   return best;
 }

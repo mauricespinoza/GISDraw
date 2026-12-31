@@ -18,6 +18,29 @@ export class SnapIndex {
     this.cellSize = cellSize;
     this.grid = new Map();
     this.segments = [];
+    this.order = 0; // orden de dibujo de lo que se está agregando: desempata entre distancias iguales
+  }
+
+  /** Otro índice sobre los mismos datos (para reconocer que hubo cambios). */
+  fork() {
+    const f = new SnapIndex(this.cellSize);
+    f.grid = this.grid;
+    f.segments = this.segments;
+    return f;
+  }
+
+  /** Quita los segmentos [from, to): su número queda vacío, los demás no se corren. */
+  drop(from, to) {
+    for (let i = from; i < to; i++) {
+      const s = this.segments[i];
+      if (!s) continue;
+      this.#cells(s.a, s.b, (k) => {
+        const arr = this.grid.get(k);
+        const at = arr ? arr.indexOf(i) : -1;
+        if (at >= 0) arr.splice(at, 1);
+      });
+      this.segments[i] = null;
+    }
   }
 
   clear() {
@@ -37,28 +60,26 @@ export class SnapIndex {
       const b = pts[(i + 1) % pts.length];
       if (a[0] === b[0] && a[1] === b[1]) continue;
       const idx = this.segments.length;
-      this.segments.push({ a, b, meta });
+      this.segments.push({ a, b, meta, ord: this.order });
       this.#insert(idx, a, b);
     }
   }
 
   #insert(idx, a, b) {
+    this.#cells(a, b, (k) => {
+      const arr = this.grid.get(k);
+      if (arr) arr.push(idx);
+      else this.grid.set(k, [idx]);
+    });
+  }
+
+  #cells(a, b, f) {
     const c = this.cellSize;
     const x0 = Math.floor(Math.min(a[0], b[0]) / c);
     const x1 = Math.floor(Math.max(a[0], b[0]) / c);
     const y0 = Math.floor(Math.min(a[1], b[1]) / c);
     const y1 = Math.floor(Math.max(a[1], b[1]) / c);
-    for (let x = x0; x <= x1; x++) {
-      for (let y = y0; y <= y1; y++) {
-        const k = `${x},${y}`;
-        let arr = this.grid.get(k);
-        if (!arr) {
-          arr = [];
-          this.grid.set(k, arr);
-        }
-        arr.push(idx);
-      }
-    }
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) f(`${x},${y}`);
   }
 
   /** Índices de los segmentos cuya celda toca el entorno de `p` (para consultas de afuera, como el nodado). */
@@ -90,19 +111,21 @@ export class SnapIndex {
     const tolSq = tol * tol;
     let bestVertex = null;
     let bestSegment = null;
+    // a igual distancia (un vértice compartido por dos polígonos) manda el orden de dibujo
+    const wins = (d, s, best) => !best || d < best.distSq || (d === best.distSq && s.ord < this.segments[best.segment].ord);
 
     for (const i of this.#candidates(p, tol)) {
       const s = this.segments[i];
       const da = (p[0] - s.a[0]) ** 2 + (p[1] - s.a[1]) ** 2;
-      if (da <= tolSq && (!bestVertex || da < bestVertex.distSq)) {
+      if (da <= tolSq && wins(da, s, bestVertex)) {
         bestVertex = { point: s.a.slice(), distSq: da, segment: i, t: 0, meta: s.meta };
       }
       const db = (p[0] - s.b[0]) ** 2 + (p[1] - s.b[1]) ** 2;
-      if (db <= tolSq && (!bestVertex || db < bestVertex.distSq)) {
+      if (db <= tolSq && wins(db, s, bestVertex)) {
         bestVertex = { point: s.b.slice(), distSq: db, segment: i, t: 1, meta: s.meta };
       }
       const r = nearestOnSegment(p, s.a, s.b);
-      if (r.distSq <= tolSq && (!bestSegment || r.distSq < bestSegment.distSq)) {
+      if (r.distSq <= tolSq && wins(r.distSq, s, bestSegment)) {
         bestSegment = { point: r.point, distSq: r.distSq, segment: i, t: r.t, meta: s.meta };
       }
     }
@@ -204,6 +227,7 @@ export function buildGraph(index, { tol = 0, maxSegments = 60000 } = {}) {
 
   const live = []; // segmentos del grafo (sin los del borrador)
   index.segments.forEach((s, i) => {
+    if (!s) return; // quitado al editar
     if (s.meta && s.meta.draft) return;
     const ka = nodeFor(s.a);
     const kb = nodeFor(s.b);

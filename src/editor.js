@@ -34,6 +34,7 @@ import { applyDeform, frozenTest, prepareDeform, prepareDrag } from './deform.js
 import { nodeInto } from './tidy.js';
 import { defaultStyle, defaultTextStyle, nodesD, shapeD, esc, textMeasurer } from './style.js';
 import { paperUnits } from './view.js';
+import { sameItems } from './keyedSvg.js';
 import {
   makeEllipsePath,
   makeNode,
@@ -290,34 +291,94 @@ export class Editor {
 
   /* ---------------------------------------------------------------- snapping */
 
+  /**
+   * Índice de snapping de lo que hay a la vista. Se rehace entero al cambiar el
+   * zoom o al salirse de la zona indexada; si solo cambiaron unas pocas formas
+   * (arrastrar un nodo cambia una o dos por cuadro) se reemplazan sus segmentos.
+   */
   snapIndex() {
-    if (this.snapDirty || !this._snap || this._snapView !== `${this.view.cx}|${this.view.cy}|${this.view.mpp}|${this.view.w}`) {
-      const idx = new SnapIndex(64 * this.view.mpp);
-      // un viewport de margen: el Trace puede seguir un borde que sale un poco de la pantalla
-      const ext = this.view.extent(Math.max(200, this.view.w, this.view.h));
-      const tol = this.view.mpp * 0.5;
-      const addShape = (s) => {
-        if (s.visible === false) return;
-        if (s.type === 'group') return s.children.forEach(addShape);
-        if (s.type === 'point' || s.type === 'text') {
-          idx.addPolyline([[s.x, s.y], [s.x + 1e-6, s.y]], false, { id: s.id });
-          return;
-        }
-        if (s.type !== 'path') return;
-        const b = shapeBBox(s);
-        if (b.x > ext.maxX || b.x + b.w < ext.minX || b.y > ext.maxY || b.y + b.h < ext.minY) return;
-        for (const r of flatRings(s, tol)) {
-          const pts = r.closed ? r.pts.slice(0, -1) : r.pts;
-          idx.addPolyline(pts, r.closed, { id: s.id });
-        }
-      };
-      for (const l of this.doc.layers) if (l.kind === 'vector' && l.visible) l.items.forEach(addShape);
-      this._snap = idx;
-      this._graph = null;
-      this._snapView = `${this.view.cx}|${this.view.cy}|${this.view.mpp}|${this.view.w}`;
+    const v = this.view;
+    const old = this._snapBase;
+    // un viewport de margen: el Trace puede seguir un borde que sale un poco de la pantalla
+    const margin = Math.max(200, v.w, v.h);
+    const need = v.extent(margin);
+    const covers = !!old && old.mpp === v.mpp && need.minX >= old.ext.minX && need.maxX <= old.ext.maxX && need.minY >= old.ext.minY && need.maxY <= old.ext.maxY;
+    if (covers && !this.snapDirty) return this._snap;
+
+    const layers = this.doc.layers.filter((l) => l.kind === 'vector' && l.visible).map((l) => l.items);
+    if (covers && sameItems(layers, old.layers)) {
       this.snapDirty = false;
+      return this._snap;
     }
+    const ext = covers ? old.ext : v.extent(margin * 1.5);
+    const tol = v.mpp * 0.5;
+    const add = (idx, s) => {
+      if (s.visible === false) return;
+      if (s.type === 'group') return s.children.forEach((c) => add(idx, c));
+      if (s.type === 'point' || s.type === 'text') {
+        idx.addPolyline([[s.x, s.y], [s.x + 1e-6, s.y]], false, { id: s.id });
+        return;
+      }
+      if (s.type !== 'path') return;
+      const b = shapeBBox(s);
+      if (b.x > ext.maxX || b.x + b.w < ext.minX || b.y > ext.maxY || b.y + b.h < ext.minY) return;
+      for (const r of flatRings(s, tol)) idx.addPolyline(r.closed ? r.pts.slice(0, -1) : r.pts, r.closed, { id: s.id });
+    };
+
+    const patched = covers ? this.patchSnap(old, layers, add) : null;
+    if (patched) this._snap = patched;
+    else {
+      const idx = new SnapIndex(64 * v.mpp);
+      const spans = new Map(); // forma -> [primer segmento, siguiente al último]
+      let order = 0;
+      for (const items of layers) {
+        for (const s of items) {
+          idx.order = order++;
+          const from = idx.segments.length;
+          add(idx, s);
+          spans.set(s, [from, idx.segments.length]);
+        }
+      }
+      this._snap = idx;
+      this._snapBase = { ext, mpp: v.mpp, layers, spans, dead: 0 };
+    }
+    this._graph = null;
+    this.snapDirty = false;
     return this._snap;
+  }
+
+  /** Reemplaza en el índice las formas que cambiaron; null si conviene rehacerlo (muchas, o cambió el orden). */
+  patchSnap(base, layers, add) {
+    if (layers.length !== base.layers.length || base.dead > 4000) return null;
+    const changed = [];
+    let order = 0;
+    for (let k = 0; k < layers.length; k++) {
+      const a = base.layers[k];
+      const b = layers[k];
+      if (a.length !== b.length) return null;
+      if (a !== b) {
+        for (let i = 0; i < b.length; i++) {
+          if (a[i] === b[i]) continue;
+          if (a[i].id !== b[i].id || changed.length >= 50) return null;
+          changed.push([a[i], b[i], order + i]);
+        }
+      }
+      order += b.length;
+    }
+    // otro objeto (misma grilla): los snaps guardados se vuelven a ubicar, porque cambian los números de segmento
+    const idx = this._snap.fork();
+    for (const [before, after, ord] of changed) {
+      const [from, to] = base.spans.get(before) || [0, 0];
+      idx.drop(from, to);
+      base.dead += to - from;
+      base.spans.delete(before);
+      idx.order = ord;
+      const start = idx.segments.length;
+      add(idx, after);
+      base.spans.set(after, [start, idx.segments.length]);
+    }
+    base.layers = layers;
+    return idx;
   }
 
   graph() {
@@ -481,16 +542,28 @@ export class Editor {
       const box = unionBBox(d.shapes.map((s) => shapeBBox(s, est)));
       if (box) for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) src.push([box.x + box.w * fx, box.y + box.h * fy]);
       for (const s of d.shapes.slice(0, 50)) src.push(...this.keyPoints(s, est));
-      d.guideCache = { base: d.base, targets, src };
+      // ordenados por cada eje, para mirar solo los que están a distancia de enganche
+      const byAxis = [0, 1].map((k) => targets.map((t, i) => ({ v: t[k], t, i })).sort((a, b) => a.v - b.v));
+      d.guideCache = { base: d.base, targets, src, byAxis };
     }
-    const { targets, src } = d.guideCache;
+    const { targets, src, byAxis } = d.guideCache;
     if (!targets.length) return [dx, dy];
     const tol = GUIDE_PX * this.view.mpp;
     const best = (k, off) => {
       let out = null;
+      const arr = byAxis[k];
       for (const p of src) {
         const v = p[k] + off;
-        for (const t of targets) {
+        let lo = 0;
+        let hi = arr.length;
+        while (lo < hi) {
+          const m = (lo + hi) >> 1;
+          if (arr[m].v < v - tol) lo = m + 1;
+          else hi = m;
+        }
+        const near = [];
+        for (let i = lo; i < arr.length && arr[i].v <= v + tol; i++) near.push(arr[i]);
+        for (const { t } of near.sort((a, b) => a.i - b.i)) {
           const dd = Math.abs(t[k] - v);
           if (dd > tol) continue;
           const along = Math.abs(t[1 - k] - (p[1 - k] + (k === 0 ? dy : dx)));
@@ -1344,9 +1417,9 @@ export class Editor {
   }
 
   /** Caja girada de un texto en pantalla (px): esquinas, puntos medios y asa de giro. */
-  textFrame(shape) {
-    const u = this.units();
-    const [ax, ay] = this.view.toScreen(shape.x, shape.y);
+  textFrame(shape, v = this.view) {
+    const u = paperUnits(v, this.doc.refScale);
+    const [ax, ay] = v.toScreen(shape.x, shape.y);
     const fs = shape.fontSize * u.ptToPx;
     const m = layoutText(shape, fs, u.mmToPx, textMeasurer(shape));
     const { corners, center, rot } = textCorners(m, ax, ay, shape.rotation || 0);
@@ -3048,6 +3121,66 @@ export class Editor {
     }
   }
 
+  /**
+   * Marcas de la selección: el halo tenue de cada capa con algo seleccionado,
+   * sobre todos sus objetos (un color por capa), y el contorno de lo
+   * seleccionado. Van en su propio SVG, con un elemento por forma: cada marca
+   * es siempre el mismo objeto mientras su forma no cambie.
+   */
+  selectionMarks() {
+    const halo = [];
+    const outline = [];
+    const layers = new Set();
+    for (const id of this.selection) {
+      const l = layerOfShape(this.doc, id);
+      if (l) layers.add(l);
+    }
+    for (const l of layers) {
+      if (!l.visible) continue;
+      const col = layerColor(this.doc, l.id);
+      let n = 0;
+      for (const s of l.items) {
+        if ((n += leafCount(s)) > 4000) break;
+        halo.push(markFor(s, col));
+      }
+    }
+    for (const s of this.selectedShapes()) if (s.type === 'path') outline.push(markFor(s, ''));
+    return { halo, outline };
+  }
+
+  /** SVG de una marca en la vista `v`: `color` = halo de la capa; vacío = contorno de lo seleccionado. */
+  markSvg({ shape, color }, v) {
+    const P = (x, y) => v.toScreen(x, y);
+    const r2 = (q) => Math.round(q * 10) / 10;
+    const LOD = 0.15;
+    if (!color) return `<path d="${shapeD(shape, P, LOD)}" fill="none" stroke="#0ea5e9" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+    const units = paperUnits(v, this.doc.refScale);
+    const out = [];
+    // el halo sigue la forma visible de cada objeto, sin margen: el trazo con su
+    // mismo grosor, el relleno por su borde, el texto por su caja real (girada) y
+    // el punto por su círculo; lo que no se ve (sin trazo ni relleno) no se marca
+    const halo = (s) => {
+      if (s.type === 'group' || s.visible === false) return;
+      const st = s.style || {};
+      if (s.type === 'path') {
+        const strokeOn = !!st.stroke && st.stroke !== 'none' && (st.strokeWidth || 0) > 0 && (st.strokeOpacity ?? 1) > 0.02;
+        const filled = s.closed && ((st.fill && st.fill !== 'none' && (st.fillOpacity ?? 1) > 0.02) || (st.pattern && st.pattern !== 'none'));
+        if (!strokeOn && !filled) return;
+        const w = Math.max(1, strokeOn ? st.strokeWidth * units.mmToPx : 1);
+        out.push(`<path d="${shapeD(s, P, LOD)}" fill="none" stroke="${color}" stroke-opacity="0.45" stroke-width="${r2(w)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+      } else if (s.type === 'text') {
+        const f = this.textFrame(s, v);
+        out.push(`<polygon points="${f.corners.map((q) => `${r2(q[0])},${r2(q[1])}`).join(' ')}" fill="none" stroke="${color}" stroke-opacity="0.45" stroke-width="1"/>`);
+      } else if (s.type === 'point') {
+        const [cx, cy] = P(s.x, s.y);
+        const r = Math.max(0.5, ((st.pointSize || 2.5) * units.mmToPx) / 2);
+        out.push(`<circle cx="${r2(cx)}" cy="${r2(cy)}" r="${r2(r)}" fill="none" stroke="${color}" stroke-opacity="0.45" stroke-width="1"/>`);
+      }
+    };
+    walkShapes([shape], halo);
+    return out.join('');
+  }
+
   /** SVG de la capa de interacción (en pantalla). */
   overlay() {
     const P = (x, y) => this.view.toScreen(x, y);
@@ -3055,46 +3188,6 @@ export class Editor {
     const r2 = (v) => Math.round(v * 10) / 10;
     const units = this.units();
 
-    // halo tenue de cada capa con algo seleccionado, sobre todos sus objetos (un color por capa)
-    const haloLayers = new Map();
-    for (const id of this.selection) {
-      const l = layerOfShape(this.doc, id);
-      if (l) haloLayers.set(l.id, l);
-    }
-    for (const l of haloLayers.values()) {
-      if (!l.visible) continue;
-      const col = layerColor(this.doc, l.id);
-      let n = 0;
-      // el halo sigue la forma visible de cada objeto, sin margen: el trazo con su
-      // mismo grosor, el relleno por su borde, el texto por su caja real (girada) y
-      // el punto por su círculo; lo que no se ve (sin trazo ni relleno) no se marca
-      const halo = (s) => {
-        if (s.type === 'group' || s.visible === false || ++n > 4000) return;
-        const st = s.style || {};
-        if (s.type === 'path') {
-          const strokeOn = !!st.stroke && st.stroke !== 'none' && (st.strokeWidth || 0) > 0 && (st.strokeOpacity ?? 1) > 0.02;
-          const filled = s.closed && ((st.fill && st.fill !== 'none' && (st.fillOpacity ?? 1) > 0.02) || (st.pattern && st.pattern !== 'none'));
-          if (!strokeOn && !filled) return;
-          const w = Math.max(1, strokeOn ? st.strokeWidth * units.mmToPx : 1);
-          out.push(`<path d="${shapeD(s, P)}" fill="none" stroke="${col}" stroke-opacity="0.45" stroke-width="${r2(w)}" stroke-linejoin="round" stroke-linecap="round"/>`);
-        } else if (s.type === 'text') {
-          const f = this.textFrame(s);
-          out.push(`<polygon points="${f.corners.map((q) => `${r2(q[0])},${r2(q[1])}`).join(' ')}" fill="none" stroke="${col}" stroke-opacity="0.45" stroke-width="1"/>`);
-        } else if (s.type === 'point') {
-          const [cx, cy] = P(s.x, s.y);
-          const r = Math.max(0.5, ((st.pointSize || 2.5) * units.mmToPx) / 2);
-          out.push(`<circle cx="${r2(cx)}" cy="${r2(cy)}" r="${r2(r)}" fill="none" stroke="${col}" stroke-opacity="0.45" stroke-width="1"/>`);
-        }
-      };
-      walkShapes(l.items, halo);
-    }
-
-    // contorno de lo seleccionado
-    for (const s of this.selectedShapes()) {
-      if (s.type === 'path') {
-        out.push(`<path d="${shapeD(s, P)}" fill="none" stroke="#0ea5e9" stroke-width="1" vector-effect="non-scaling-stroke"/>`);
-      }
-    }
     const cropF = this.tool === 'select' ? this.cropFrame() : null;
     const box = cropF ? null : this.selectionBox();
     const single = this.tool === 'select' && !cropF ? this.singleText() : null;
@@ -3376,6 +3469,31 @@ export class Editor {
 }
 
 /* ------------------------------------------------------------------ util */
+
+const marks = new WeakMap(); // forma -> Map(color -> marca)
+
+/** La marca de una forma con ese color: el mismo objeto mientras la forma no cambie. */
+function markFor(shape, color) {
+  let m = marks.get(shape);
+  if (!m) marks.set(shape, (m = new Map()));
+  let mark = m.get(color);
+  if (!mark) m.set(color, (mark = { shape, color }));
+  return mark;
+}
+
+const leaves = new WeakMap();
+
+/** Cuántas formas sueltas hay en una forma (los grupos no cuentan). */
+function leafCount(s) {
+  if (s.type !== 'group') return s.visible === false ? 0 : 1;
+  let n = leaves.get(s);
+  if (n === undefined) {
+    n = 0;
+    walkShapes([s], (c) => (n += c.type === 'group' || c.visible === false ? 0 : 1));
+    leaves.set(s, n);
+  }
+  return n;
+}
 
 /** Distancia, punto medio y ángulo (grados, horario en pantalla) de dos dedos, en coordenadas de pantalla. */
 function pinchState(a, b) {

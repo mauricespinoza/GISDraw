@@ -592,7 +592,8 @@ class App {
 
   scheduleSave() {
     clearTimeout(this.saveT);
-    this.saveT = setTimeout(() => this.flushSave(), 800);
+    // en medio de un arrastre se espera a que termine
+    this.saveT = setTimeout(() => (this.editor.drag ? this.scheduleSave() : this.flushSave()), 800);
     if (!this.flushBound) {
       // al cerrar o ocultar la pestaña se guarda ya, sin esperar los 800 ms
       this.flushBound = true;
@@ -742,7 +743,7 @@ class App {
     if (rec.kind === 'dem') demFiles.set(fileId, await this.buildDem(rec));
     if (rec.kind === 'image') imageFiles.set(fileId, await this.buildImage(rec));
     if (rec.kind === 'image' && rec.format === 'bitmap') await this.registerImageHref(fileId, rec);
-    this.renderer.vectorCache.clear();
+    this.renderer.invalidate();
     for (const st of this.raster.state.values()) st.key = '';
     this.renderer.request({ settled: true });
   }
@@ -1982,7 +1983,7 @@ class App {
 
   /** Redibuja todo (por ejemplo, cuando llega una biblioteca que faltaba). */
   redrawAll() {
-    this.renderer.vectorCache.clear();
+    this.renderer.invalidate();
     this.renderer.request({ settled: true });
   }
 
@@ -4446,6 +4447,7 @@ class App {
     const w = Math.round(this.view.w);
     const hgt = Math.round(this.view.h);
     const stage = document.getElementById('stage');
+    this.renderer.renderFull();
     const scale = 2;
     const out = document.createElement('canvas');
     out.width = w * scale;
@@ -4456,8 +4458,8 @@ class App {
       ctx.fillRect(0, 0, out.width, out.height);
     }
     const vr = this.viewport.getBoundingClientRect();
-    for (const el of stage.children) {
-      if (el.classList.contains('overlay-svg') || el.style.display === 'none') continue;
+    for (const el of stage.querySelectorAll('.layer-svg, .layer-canvas, .labels-svg')) {
+      if (el.style.display === 'none') continue;
       ctx.globalAlpha = el.style.opacity === '' ? 1 : Number(el.style.opacity);
       ctx.globalCompositeOperation = el.style.mixBlendMode && el.style.mixBlendMode !== 'normal' ? el.style.mixBlendMode : 'source-over';
       if (el.tagName.toLowerCase() === 'canvas') {

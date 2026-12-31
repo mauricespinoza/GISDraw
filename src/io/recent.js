@@ -8,6 +8,7 @@
  * elevación ya están en el almacén de archivos, por su id: no se duplican.
  */
 
+import { packDoc, unpackDoc } from './docPack.js';
 import { deleteDocKey, getDocKey, putDocKey } from './store.js';
 
 export const MAX_RECENT = 10;
@@ -50,14 +51,14 @@ export async function rememberProject(doc, meta = {}) {
   };
   const next = [entry, ...list.filter((x) => x.id !== doc.projectId)];
   const drop = next.slice(MAX_RECENT);
-  await putDocKey(keyOf(doc.projectId), doc);
+  await putDocKey(keyOf(doc.projectId), packDoc(doc));
   await putDocKey(INDEX, next.slice(0, MAX_RECENT));
   for (const x of drop) await deleteDocKey(keyOf(x.id));
   return next.slice(0, MAX_RECENT);
 }
 
 /** Última versión guardada de un proyecto reciente. */
-export const loadRecent = (id) => getDocKey(keyOf(id));
+export const loadRecent = (id) => getDocKey(keyOf(id)).then(unpackDoc);
 
 /** Lo quita de la lista. */
 export async function forgetRecent(id) {

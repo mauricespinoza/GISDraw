@@ -491,14 +491,22 @@ export function segmentCount(nodes, closed) {
   return closed ? n : n - 1;
 }
 
-/** Punto más cercano sobre el trazo (por muestreo). {segIndex, t, dist, point} */
-export function nearestOnPath(nodes, closed, pt, samples = 24) {
+/**
+ * Punto más cercano sobre el trazo (por muestreo). {segIndex, t, dist, point}
+ * Con `maxDist`, los tramos que quedan más lejos que eso se saltan (null si todos).
+ */
+export function nearestOnPath(nodes, closed, pt, samples = 24, maxDist = Infinity) {
   const count = segmentCount(nodes, closed);
   let best = null;
   for (let i = 0; i < count; i++) {
     const a = nodes[i];
     const b = nodes[(i + 1) % nodes.length];
     const [p0, p1, p2, p3] = segmentControls(a, b);
+    if (
+      maxDist < Infinity &&
+      (Math.min(p0.x, p1.x, p2.x, p3.x) > pt.x + maxDist || Math.max(p0.x, p1.x, p2.x, p3.x) < pt.x - maxDist || Math.min(p0.y, p1.y, p2.y, p3.y) > pt.y + maxDist || Math.max(p0.y, p1.y, p2.y, p3.y) < pt.y - maxDist)
+    )
+      continue;
     const straight = !a.hOut && !b.hIn;
     const steps = straight ? 1 : samples;
     for (let s = 0; s < steps; s++) {
@@ -753,6 +761,8 @@ export function resmooth(shape, level) {
 /* ------------------------------------------------------------------- bbox */
 
 /** Caja en coordenadas de mundo. Para textos se estima con `mpp` (m/px) y `ptToPx`. */
+const pathBoxes = new WeakMap();
+
 export function shapeBBox(shape, est = null) {
   switch (shape.type) {
     case 'point': {
@@ -783,6 +793,9 @@ export function shapeBBox(shape, est = null) {
       return unionBBox(kids.filter(Boolean).map((c) => shapeBBox(c, est))) || { x: 0, y: 0, w: 0, h: 0 };
     }
     default: {
+      // las formas son inmutables: la caja se calcula una vez
+      const known = pathBoxes.get(shape);
+      if (known) return { ...known };
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -795,10 +808,49 @@ export function shapeBBox(shape, est = null) {
           if (y > maxY) maxY = y;
         }
       }
-      if (minX === Infinity) return { x: 0, y: 0, w: 0, h: 0 };
-      return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+      const box = minX === Infinity ? { x: 0, y: 0, w: 0, h: 0 } : { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+      pathBoxes.set(shape, box);
+      return { ...box };
     }
   }
+}
+
+const hulls = new WeakMap();
+
+/**
+ * Caja [minX, minY, maxX, maxY] de los nodos y manijas de una forma: contiene
+ * todo su trazo (una Bézier no sale de sus controles) y se calcula una sola
+ * vez. null si el tamaño depende del papel (textos, puntos) o no aplica.
+ */
+export function hullBox(shape) {
+  if (shape.type !== 'path') return null;
+  let b = hulls.get(shape);
+  if (b === undefined) {
+    b = hullOf([shape.nodes || [], ...(shape.holes || [])]);
+    hulls.set(shape, b);
+  }
+  return b;
+}
+
+function hullOf(rings) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const add = (p) => {
+    if (!p) return;
+    if (p.x < x0) x0 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.x > x1) x1 = p.x;
+    if (p.y > y1) y1 = p.y;
+  };
+  for (const nodes of rings)
+    for (const n of nodes) {
+      add(n);
+      add(n.hIn);
+      add(n.hOut);
+    }
+  return x0 === Infinity ? null : [x0, y0, x1, y1];
 }
 
 export function unionBBox(boxes) {

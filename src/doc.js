@@ -156,16 +156,36 @@ export function findLayer(doc, id) {
   return doc.layers.find((l) => l.id === id) || null;
 }
 
+/**
+ * Índices por id de las formas de una capa. `items` no se modifica nunca en el
+ * lugar (cada edición crea otro arreglo), así que el índice vale mientras exista.
+ */
+const topIndex = new WeakMap(); // items -> Map(id -> forma de primer nivel)
+const deepIndex = new WeakMap(); // items -> Set(ids, también dentro de grupos)
+
+function topOf(items) {
+  let m = topIndex.get(items);
+  if (!m) {
+    m = new Map();
+    for (const s of items) if (!m.has(s.id)) m.set(s.id, s);
+    topIndex.set(items, m);
+  }
+  return m;
+}
+
+function deepOf(items) {
+  let set = deepIndex.get(items);
+  if (!set) {
+    set = new Set();
+    walkShapes(items, (s) => set.add(s.id));
+    deepIndex.set(items, set);
+  }
+  return set;
+}
+
 /** Capa vectorial dueña de una forma (de primer nivel o dentro de un grupo). */
 export function layerOfShape(doc, shapeId) {
-  for (const l of doc.layers) {
-    if (l.kind !== 'vector') continue;
-    let hit = false;
-    walkShapes(l.items, (s) => {
-      if (s.id === shapeId) hit = true;
-    });
-    if (hit) return l;
-  }
+  for (const l of doc.layers) if (l.kind === 'vector' && deepOf(l.items).has(shapeId)) return l;
   return null;
 }
 
@@ -173,7 +193,7 @@ export function layerOfShape(doc, shapeId) {
 export function findTopShape(doc, id) {
   for (const l of doc.layers) {
     if (l.kind !== 'vector') continue;
-    const s = l.items.find((x) => x.id === id);
+    const s = topOf(l.items).get(id);
     if (s) return { layer: l, shape: s };
   }
   return null;
