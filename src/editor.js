@@ -27,7 +27,8 @@ import { imageRect } from './raster/rasterView.js';
 import { imageCrop as shapeCrop, fullBounds } from './vector.js';
 import { setLabelOffset } from './labels.js';
 import { addShapes, allTopShapes, findTopShape, inLockedLayer, layerColor, layerOfShape, mapShapes, removeLayer, removeShapes, replaceShapes } from './doc.js';
-import { frozenPoints, group as groupShapes, setNodesFrozen, splitPath, ungroup as ungroupShapes } from './ops.js';
+import { setEdgeWave, waveDefaults, wavePartner } from './waveEdge.js';
+import { frozenPoints, group as groupShapes, reverseNodes, setNodesFrozen, splitPath, ungroup as ungroupShapes } from './ops.js';
 import { layoutText, textCorners } from './textLayout.js';
 import { HIT_TOL, pickShape, shapesInBox, shapesInLasso, shapeDistance, flatRings } from './hit.js';
 import { SnapIndex, buildGraph, smartTrace, pointKey } from './snapping.js';
@@ -83,6 +84,7 @@ export const TOOLS = {
   line: { label: 'Segmento', key: '\\' },
   arrow: { label: 'Flecha', key: 'w' },
   rect: { label: 'Rectángulo', key: 'm' },
+  wavyrect: { label: 'Rectángulo con discordancia', key: '' },
   ellipse: { label: 'Elipse', key: 'e' },
   text: { label: 'Texto', key: 't' },
   point: { label: 'Punto', key: 'o' },
@@ -92,7 +94,7 @@ export const TOOLS = {
   zoom: { label: 'Zoom (Alt = alejar)', key: 'z' },
 };
 
-const DRAW_TOOLS = new Set(['pen', 'polygon', 'pencil', 'line', 'arrow', 'rect', 'ellipse', 'text', 'point']);
+const DRAW_TOOLS = new Set(['pen', 'polygon', 'pencil', 'line', 'arrow', 'rect', 'wavyrect', 'ellipse', 'text', 'point']);
 const HANDLE_KEYS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const SNAP_PX = 12;
 const SNAP_PX_PEN = 3; // el lápiz es preciso: casi sin imán, el trazo cae donde se apoya la punta
@@ -1167,6 +1169,7 @@ export class Editor {
       case 'line':
       case 'arrow':
       case 'rect':
+      case 'wavyrect':
       case 'ellipse': {
         if (!this.ensureDrawableLayer()) return;
         const snapped = ['line', 'arrow'].includes(this.tool) ? this.snapPoint(wp).point : this.guidePoint(wp);
@@ -1974,7 +1977,7 @@ export class Editor {
             this.activeNode = { id: shape.id, ring, index: i };
             if (this.frozenAt(nodes[i])) return this.frozenNotice();
             this.history.begin();
-            this.drag = { mode: 'node', id: shape.id, ring, index: i, joined: this.settings.moveJoined === false ? [] : this.findJoined(shape, ring, i) };
+            this.drag = { mode: 'node', id: shape.id, ring, index: i, joined: this.movesWith(shape, ring, i) };
             this.changed();
             return;
           }
@@ -2031,7 +2034,7 @@ export class Editor {
         this.activeNode = { id: s.id, ring, index: i };
         if (this.frozenAt(this.ringNodes(s, ring)[i])) return this.frozenNotice();
         this.history.begin();
-        this.drag = { mode: 'node', id: s.id, ring, index: i, joined: this.settings.moveJoined === false ? [] : this.findJoined(s, ring, i) };
+        this.drag = { mode: 'node', id: s.id, ring, index: i, joined: this.movesWith(s, ring, i) };
         this.changed();
         return;
       }
@@ -2134,6 +2137,40 @@ export class Editor {
     return out;
   }
 
+  /**
+   * Nodos que acompañan al vértice `index` al arrastrarlo: los que lo comparten
+   * (con Move Joined) y, si separa una arista recta de una de discordancia sin
+   * nodos agregados, el otro extremo de esa arista (`by`: se corre lo mismo
+   * que el arrastrado), junto con los que comparten ese extremo.
+   */
+  movesWith(shape, ring, index) {
+    const joinedOf = (s, r, i) => (this.settings.moveJoined === false ? [] : this.findJoined(s, r, i));
+    const key = (t) => `${t.id}|${t.ring}|${t.index}`;
+    const self = { id: shape.id, ring, index };
+    const out = joinedOf(shape, ring, index);
+    const seen = new Set([self, ...out].map(key));
+    const queue = [self, ...out];
+    const shapes = new Map(allTopShapes(this.doc, { unlockedOnly: true }).map((x) => [x.shape.id, x.shape]));
+    shapes.set(shape.id, shape);
+    const add = (t) => {
+      if (seen.has(key(t))) return false;
+      seen.add(key(t));
+      out.push(t);
+      queue.push(t);
+      return true;
+    };
+    while (queue.length) {
+      const t = queue.pop();
+      const s = shapes.get(t.id);
+      if (!s) continue;
+      const nodes = this.ringNodes(s, t.ring);
+      const j = wavePartner(nodes, t.ring < 0 ? !!s.closed : true, t.index);
+      if (j < 0 || this.frozenAt(nodes[j])) continue;
+      if (add({ id: t.id, ring: t.ring, index: j, by: true })) for (const q of joinedOf(s, t.ring, j)) add({ ...q, by: true });
+    }
+    return out;
+  }
+
   /** Posiciones originales del nodo arrastrado y de los que se mueven con él. */
   nodeOrigins(d) {
     if (d._origins) return d._origins;
@@ -2165,15 +2202,17 @@ export class Editor {
       const orig = this.nodeOrigins(d);
       p = this.guidePoint(wp, { exclude: orig });
     }
-    const move = (nodes, index) =>
+    const from = this.nodeOrigins(d)[0] || p;
+    const move = (nodes, t) =>
       nodes.map((n, i) => {
-        if (i !== index) return n;
-        const dx = p[0] - n.x;
-        const dy = p[1] - n.y;
+        if (i !== t.index) return n;
+        // los que comparten el vértice van al mismo punto; el otro extremo de una discordancia se corre lo mismo
+        const dx = t.by ? p[0] - from[0] : p[0] - n.x;
+        const dy = t.by ? p[1] - from[1] : p[1] - n.y;
         return {
           ...n,
-          x: p[0],
-          y: p[1],
+          x: t.by ? n.x + dx : p[0],
+          y: t.by ? n.y + dy : p[1],
           hIn: n.hIn ? { x: n.hIn.x + dx, y: n.hIn.y + dy } : null,
           hOut: n.hOut ? { x: n.hOut.x + dx, y: n.hOut.y + dy } : null,
         };
@@ -2182,7 +2221,7 @@ export class Editor {
     const ids = new Set(targets.map((t) => t.id));
     const doc = mapShapes(this.history.anchor || this.doc, ids, (shape) => {
       let out = shape;
-      for (const t of targets) if (t.id === shape.id) out = this.updateRing(out, t.ring, (nodes) => move(nodes, t.index));
+      for (const t of targets) if (t.id === shape.id) out = this.updateRing(out, t.ring, (nodes) => move(nodes, t));
       return out;
     });
     this.history.preview(doc);
@@ -2342,10 +2381,7 @@ export class Editor {
     this.history.commit(
       mapShapes(this.doc, ids, (s) => ({
         ...s,
-        nodes: s.nodes
-          .slice()
-          .reverse()
-          .map((n) => ({ ...cloneNode(n), hIn: n.hOut ? { ...n.hOut } : null, hOut: n.hIn ? { ...n.hIn } : null })),
+        nodes: reverseNodes(s.nodes, !!s.closed),
         // los símbolos de perfil se quedan donde estaban sobre la línea
         ...(s.style && (s.style.profilePos != null || s.style.profileHalfPos != null)
           ? { style: { ...s.style, ...(s.style.profilePos != null ? { profilePos: 1 - s.style.profilePos } : {}), ...(s.style.profileHalfPos != null ? { profileHalfPos: 1 - s.style.profileHalfPos } : {}) } }
@@ -2844,18 +2880,31 @@ export class Editor {
     this.history.commit(doc);
   }
 
+  /** Rectángulo con techo y base de discordancia según los ajustes del panel Geología (en mm de papel). */
+  wavyRect(start, end, style) {
+    const k = this.units().mmToM;
+    const set = this.settings.waveEdges || waveDefaults();
+    let shape = makeRectPath(start[0], start[1], end[0], end[1], style);
+    for (const side of ['t', 'b']) {
+      const w = set[side];
+      if (w?.on) shape = setEdgeWave(shape, side, { amp: w.amp * k, len: w.len * k, c: w.c });
+    }
+    return shape;
+  }
+
   finishCreate(d, pv) {
     this.preview = null;
     const layer = this.ensureDrawableLayer();
     if (!layer || !pv) return this.changed();
     let { start, end } = pv;
-    if (pv.fromCenter && (this.tool === 'rect' || this.tool === 'ellipse')) start = [2 * start[0] - end[0], 2 * start[1] - end[1]];
+    if (pv.fromCenter && ['rect', 'wavyrect', 'ellipse'].includes(this.tool)) start = [2 * start[0] - end[0], 2 * start[1] - end[1]];
     const w = Math.abs(end[0] - start[0]);
     const h = Math.abs(end[1] - start[1]);
     const minM = 3 * this.view.mpp;
     const st = { ...this.getCurrentStyle() };
     let shape = null;
     if (this.tool === 'rect' && w > minM && h > minM) shape = makeRectPath(start[0], start[1], end[0], end[1], st);
+    else if (this.tool === 'wavyrect' && w > minM && h > minM) shape = this.wavyRect(start, end, st);
     else if (this.tool === 'ellipse' && w > minM && h > minM)
       shape = makeEllipsePath((start[0] + end[0]) / 2, (start[1] + end[1]) / 2, w / 2, h / 2, st);
     else if ((this.tool === 'line' || this.tool === 'arrow') && Math.hypot(w, h) > minM) {
@@ -3550,6 +3599,7 @@ export class Editor {
         const color = esc(st.stroke !== 'none' ? st.stroke : '#0ea5e9');
         const w = r2(Math.max(1, st.strokeWidth * units.mmToPx));
         if (pv.kind === 'rect') out.push(`<rect x="${r2(Math.min(x0, x1))}" y="${r2(Math.min(y0, y1))}" width="${r2(Math.abs(x1 - x0))}" height="${r2(Math.abs(y1 - y0))}" fill="none" stroke="${color}" stroke-width="${w}"/>`);
+        if (pv.kind === 'wavyrect' && (x0 !== x1 || y0 !== y1)) out.push(`<path d="${shapeD(this.wavyRect(s, en, st), P)}" fill="none" stroke="${color}" stroke-width="${w}"/>`);
         if (pv.kind === 'ellipse') out.push(`<ellipse cx="${r2((x0 + x1) / 2)}" cy="${r2((y0 + y1) / 2)}" rx="${r2(Math.abs(x1 - x0) / 2)}" ry="${r2(Math.abs(y1 - y0) / 2)}" fill="none" stroke="${color}" stroke-width="${w}"/>`);
         if (pv.kind === 'line' || pv.kind === 'arrow') out.push(`<line x1="${r2(x0)}" y1="${r2(y0)}" x2="${r2(x1)}" y2="${r2(y1)}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`);
       }

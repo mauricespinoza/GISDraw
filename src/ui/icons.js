@@ -30,6 +30,7 @@ export const ICONS = {
   line: s(`<path d="M5 19 19 5"/>${dot(5, 19, 1.8)}${dot(19, 5, 1.8)}`),
   arrow: s('<path d="M5 19 19 5"/><path d="M10 5h9v9"/>'),
   rect: s('<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/>'),
+  wavyrect: s('<path d="M3.5 7.5q2.1-4.4 4.25 0t4.25 0 4.25 0 4.25 0V18.5H3.5Z"/>'),
   ellipse: s('<ellipse cx="12" cy="12" rx="9" ry="6.5"/>'),
   text: s('<path d="M5 7.5V5h14v2.5M12 5v14M9.5 19h5"/>'),
   point: s(`<circle cx="12" cy="12" r="7.5"/>${dot(12, 12, 3)}`),

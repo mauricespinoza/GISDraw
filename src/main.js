@@ -7,6 +7,7 @@ import { openRichEditor } from './ui/richEditor.js';
 import { History, addLayer, addShapes, findLayer, findTopShape, layerOfShape, makeRasterLayer, makeVectorLayer, mapShapes, newDocument, normalizeDoc, updateLayer, allTopShapes } from './doc.js';
 import { View, paperUnits } from './view.js';
 import { Editor, TOOLS } from './editor.js';
+import { edgeWave, setEdgeWave, waveDefaults } from './waveEdge.js';
 import { StageRenderer } from './render.js';
 import { RasterView, demFiles, imageFiles, imageRect } from './raster/rasterView.js';
 import { BASEMAPS } from './raster/basemap.js';
@@ -19,7 +20,7 @@ import { askChoice, askConfirm, askForm, askPaste, askText } from './ui/dialog.j
 import { DASHES, defaultStyle, imageHrefs } from './style.js';
 import { align, copyShapes, deleteEmpty, distribute, frozenPoints, insertShapes, pasteShapes, arrange, reflectShapes, REFLECT_AXES, group, ungroup, ungroupAll, joinPaths, splitPath, setShapeFlag, resetShapeFlag, selectSame, selectByType, invertSelection, SAME_CRITERIA, TEXT_CRITERIA, TYPE_KINDS, transformShapes } from './ops.js';
 import { coordPreview, formatDMS, parseCoordText, toLonLat } from './proj.js';
-import { cloneShape, mapPoints, makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth, freehandToNodes, simplify } from './vector.js';
+import { cloneShape, mapPoints, scaleWaves, makeImage, relinkImage, cropImage, cropBounds, fullBounds, relinkBounds, shapeBBox, unionBBox, walkShapes, newId, DEFAULT_SMOOTH, canResmooth, canSmooth, adoptFreehand, resmooth, freehandToNodes, simplify } from './vector.js';
 import { saveDoc, loadDoc, saveFile, loadFile, download, saveLocal, setExportHook, pickFiles, isAppleTouch, looksLikeProject, getDocKey, putDocKey } from './io/store.js';
 import { parseQML, styleFor } from './io/qml.js';
 import { parseAsciiGrid } from './raster/dem.js';
@@ -775,12 +776,12 @@ class App {
 
   buildToolbar() {
     this.toolbarEl = document.getElementById('toolbar');
-    const groups = [['select', 'node', 'drag', 'lasso'], ['pen', 'polygon', 'pencil', 'smooth', 'deform', 'line', 'arrow'], ['split', 'reshape', 'rotate'], ['rect', 'ellipse', 'text', 'point'], ['scissors', 'eyedropper', 'pan', 'zoom']];
+    const groups = [['select', 'node', 'drag', 'lasso'], ['pen', 'polygon', 'pencil', 'smooth', 'deform', 'line', 'arrow'], ['split', 'reshape', 'rotate'], ['rect', 'wavyrect', 'ellipse', 'text', 'point'], ['scissors', 'eyedropper', 'pan', 'zoom']];
     const els = [];
     groups.forEach((g, gi) => {
       if (gi) els.push(h('div', { class: 'tsep' }));
       for (const t of g) {
-        const b = h('button', { 'data-tool': t, 'aria-label': TOOLS[t].label, 'data-tip': `${TOOLS[t].label}  ${TOOLS[t].key.toUpperCase()}${t === 'lasso' ? ' / Mayús+V' : ''}`, html: ICONS[t], onclick: () => this.editor.setTool(t) });
+        const b = h('button', { 'data-tool': t, 'aria-label': TOOLS[t].label, 'data-tip': `${TOOLS[t].label}  ${TOOLS[t].key.toUpperCase()}${t === 'lasso' ? ' / Mayús+V' : ''}`.trim(), html: ICONS[t], onclick: () => this.editor.setTool(t) });
         els.push(b);
       }
     });
@@ -2419,6 +2420,38 @@ class App {
     } else this.history.preview(next);
   }
 
+  /**
+   * Discordancia en el techo ('t') o la base ('b') de los polígonos
+   * seleccionados. `patch`: { on, amp, len, c }, con medidas en mm de papel.
+   * Lo elegido queda también para el próximo rectángulo con discordancia.
+   */
+  editWave(side, patch, final = true) {
+    const all = { ...waveDefaults(), ...this.settings.waveEdges };
+    const set = { ...all[side], ...patch };
+    const sel = this.editor.selectedShapes();
+    if (final) this.saveSettings({ waveEdges: { ...all, [side]: set } });
+    if (!sel.length) return final && this.panels.render();
+    const k = this.history.doc.refScale / 1000;
+    if (!final && !this.history.anchor) this.history.begin();
+    const base = this.history.anchor || this.history.doc;
+    const apply = (s) => {
+      if (s.type === 'group') return { ...s, children: s.children.map(apply) };
+      const now = edgeWave(s, side);
+      if (patch.on === false) return setEdgeWave(s, side, null);
+      if (!now && !patch.on) return s;
+      const pick = (key, m) => (patch[key] != null ? patch[key] * m : now ? now[key] : set[key] * m);
+      return setEdgeWave(s, side, { amp: pick('amp', k), len: pick('len', k), c: pick('c', 1) });
+    };
+    const next = mapShapes(base, sel.map((s) => s.id), apply);
+    if (final) {
+      if (this.history.anchor) {
+        this.history.preview(next);
+        this.history.end();
+      } else this.history.commit(next);
+      this.editor.snapDirty = true;
+    } else this.history.preview(next);
+  }
+
   /** Cambia el halo (o lo que sea del grupo) de las formas compuestas seleccionadas; `final` = deja paso en el historial. */
   editCompound(patch, final) {
     const ids = this.editor.selectedShapes().filter((s) => s.type === 'group' && s.compound).map((s) => s.id);
@@ -3283,7 +3316,7 @@ class App {
           }
           s.fileId = files.get(old.fileId);
         }
-        out.push(f ? mapPoints(c, f) : c);
+        out.push(f ? scaleWaves(mapPoints(c, f), doc.refScale / region.refScale) : c);
       }
       n += out.length;
       added.push(makeVectorLayer(rest.name, { ...rest, items: out, ...(rest.labels ? { labels: { ...rest.labels, offsets } } : {}) }));

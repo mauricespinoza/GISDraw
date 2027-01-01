@@ -25,6 +25,7 @@ import { ornamentsSvg } from './ornaments.js';
 import { hasProfileSymbols, profileParts } from './profileSymbols.js';
 import { patternDef } from './patterns.js';
 import { flattenNodes, imageCorners, imageCrop } from './vector.js';
+import { expandWaves } from './waveEdge.js';
 import { compoundHaloSvg } from './compound.js';
 import { dataUriSize } from './io/aiSvg.js';
 import { anchorOf, hardSpaces, layoutText, measureText } from './textLayout.js';
@@ -130,6 +131,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
  */
 export function nodesD(nodes, closed, P, lod = 0) {
   if (!nodes?.length) return '';
+  nodes = expandWaves(nodes, closed);
   if (lod > 0 && nodes.length > 8) return nodesDLod(nodes, closed, P, lod);
   const pt = (p) => {
     const q = P(p.x, p.y);
@@ -484,7 +486,7 @@ export function screenLine(shape, P, tol = 0.3) {
     const ho = n.hOut ? P(n.hOut.x, n.hOut.y) : null;
     return { x: q[0], y: q[1], hIn: hi && { x: hi[0], y: hi[1] }, hOut: ho && { x: ho[0], y: ho[1] }, smooth: n.smooth };
   };
-  return flattenNodes(shape.nodes.map(map), shape.closed, tol);
+  return flattenNodes(expandWaves(shape.nodes, shape.closed).map(map), shape.closed, tol);
 }
 
 /**
@@ -659,7 +661,8 @@ function sideClipD(shape, d, ctx, outside, band = 0) {
     const cw = shape.style.pointShape && shape.style.pointShape !== 'circle';
     return `${cw ? `M${x0} ${y0}V${y1}H${x1}V${y0}Z` : `M${x0} ${y0}H${x1}V${y1}H${x0}Z`}${d}`;
   }
-  const ring = (nodes, cw) => {
+  const ring = (raw, cw) => {
+    const nodes = expandWaves(raw, true);
     const area = nodes.reduce((sum, n, i) => {
       const m = nodes[(i + 1) % nodes.length];
       const pts = [n, n.hOut || n, m.hIn || m, m].map((p) => ctx.P(p.x, p.y));

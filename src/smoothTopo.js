@@ -17,6 +17,7 @@
 
 import { allTopShapes, replaceShapes } from './doc.js';
 import { curveThrough, densifyForSmoothing, flattenNodes, freehandParams, relaxPoints, simplify } from './vector.js';
+import { expandWaves } from './waveEdge.js';
 
 const swapHandles = (n) => ({ ...n, hIn: n.hOut ? { ...n.hOut } : null, hOut: n.hIn ? { ...n.hIn } : null });
 const orient = (nodes, rev) => (rev ? nodes.slice().reverse().map(swapHandles) : nodes);
@@ -65,7 +66,9 @@ export function buildTopology(doc, ids, tol) {
   for (const { layer, shape } of allTopShapes(doc, { visibleOnly: false })) {
     if (shape.type !== 'path' || !shape.nodes?.length) continue;
     const frozen = !!(shape.locked || layer.locked);
-    const add = (ring, nodes, closed) => {
+    const add = (ring, raw, closed) => {
+      // suavizar o simplificar una discordancia la deja como curva común
+      const nodes = expandWaves(raw, closed);
       if (nodes.length >= 2) rings.push({ shape, ring, nodes, closed: closed && nodes.length >= 3, selected: sel.has(shape.id) && !frozen, frozen, cid: [] });
     };
     add(-1, shape.nodes, !!shape.closed);

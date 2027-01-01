@@ -138,6 +138,7 @@ export function tidyShapes(doc, ids, tol) {
       if (q.nodes.some((m) => Math.hypot(m.x - n.x, m.y - n.y) <= tol)) continue; // ya hay (o hubo) un nodo ahí
       const near = nearestOnPath(q.nodes, q.closed, n);
       if (!near || near.dist > tol || near.t <= 1e-6 || near.t >= 1 - 1e-6) continue;
+      if (q.nodes[near.segIndex].wave) continue; // en una discordancia solo agrega nodos el usuario
       const list = adds.get(near.segIndex) || [];
       if (list.some((a) => Math.hypot(a.x - n.x, a.y - n.y) <= 1e-9)) continue;
       list.push({ t: near.t, x: n.x, y: n.y });
@@ -283,6 +284,7 @@ export function nodeInto(doc, points, { exclude = null, tol = 0.01, only = null,
         if (nodes.some((m) => Math.hypot(m.x - p.x, m.y - p.y) <= tol)) continue; // ya comparten un nodo
         const near = nearestOnPath(nodes, r.closed, p, 24, tol);
         if (!near || near.dist > tol || near.t <= 1e-6 || near.t >= 1 - 1e-6) continue;
+        if (nodes[near.segIndex].wave) continue; // en una discordancia solo agrega nodos el usuario
         const list = adds.get(near.segIndex) || [];
         if (!list.some((a) => Math.hypot(a.x - p.x, a.y - p.y) <= 1e-9)) list.push({ t: near.t, x: p.x, y: p.y });
         adds.set(near.segIndex, list);
