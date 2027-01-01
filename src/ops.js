@@ -9,6 +9,7 @@
 
 import { allTopShapes, findTopShape, mergeFields, replaceShapes } from './doc.js';
 import { cloneNode, cloneShape, makeGroup, newId, reflectShape, rotateShape, scaleShape, measure, scaleSizes, shapeBBox, splitNodes, translateShape, unionBBox, walkShapes } from './vector.js';
+import { reverseWaves } from './waveEdge.js';
 import { makeCompound } from './compound.js';
 
 /* ------------------------------------------------------------ portapapeles */
@@ -532,11 +533,14 @@ export function selectByAttribute(doc, layerId, field, op, value) {
 /* ------------------------------------------------- unir y cortar trazos */
 
 /** Nodos en sentido inverso, con los manejadores intercambiados. */
-export function reverseNodes(nodes) {
-  return nodes
-    .slice()
-    .reverse()
-    .map((n) => ({ ...cloneNode(n), hIn: n.hOut ? { ...n.hOut } : null, hOut: n.hIn ? { ...n.hIn } : null }));
+export function reverseNodes(nodes, closed = false) {
+  return reverseWaves(
+    nodes
+      .slice()
+      .reverse()
+      .map((n) => ({ ...cloneNode(n), hIn: n.hOut ? { ...n.hOut } : null, hOut: n.hIn ? { ...n.hIn } : null })),
+    closed,
+  );
 }
 
 /**
@@ -629,12 +633,14 @@ export function splitPath(doc, id, seg, t) {
     const ring = [...nodes.slice(k), ...nodes.slice(0, k), cloneNode(nodes[k])];
     ring[0].hIn = null;
     ring[ring.length - 1].hOut = null;
+    delete ring[ring.length - 1].wave;
     return { doc: replaceShapes(doc, new Map([[id, { ...shape, nodes: ring, closed: false, name: shape.name }]])), ids: [id] };
   }
   if (k <= 0 || k >= nodes.length - 1) return { error: 'Corta entre los extremos del trazo, no en ellos' };
   const first = nodes.slice(0, k + 1);
   const second = nodes.slice(k).map(cloneNode);
   first[first.length - 1] = { ...first[first.length - 1], hOut: null };
+  delete first[first.length - 1].wave;
   second[0].hIn = null;
   const other = { ...JSON.parse(JSON.stringify(shape)), id: newId('p'), nodes: second };
   const next = {

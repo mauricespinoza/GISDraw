@@ -13,7 +13,8 @@
  *
  * Tipos:
  *  - path   nodos {x, y, hIn, hOut, smooth}, `closed`, y `holes` opcional
- *           (anillos interiores, cada uno una lista de nodos).
+ *           (anillos interiores, cada uno una lista de nodos). Un nodo con
+ *           `wave` empieza un tramo de discordancia (ver waveEdge.js).
  *  - text   rótulo libre, tamaño en pt a la escala de referencia.
  *  - point  símbolo puntual (círculo, cuadrado, triángulo…), tamaño en mm.
  *  - group  `children`; con `clip: true` el PRIMER hijo es la máscara de
@@ -22,6 +23,7 @@
 
 import { defaultStyle, defaultTextStyle } from './style.js';
 import { approxMeasure, layoutText } from './textLayout.js';
+import { carryWaves, expandWaves, hasWave, scaleNodeWaves, waveReach } from './waveEdge.js';
 
 let counter = 0;
 export function newId(prefix = 's') {
@@ -244,6 +246,7 @@ export function cloneNode(n) {
     hOut: n.hOut ? { ...n.hOut } : null,
     smooth: !!n.smooth,
     ...(n.frozen ? { frozen: true } : {}),
+    ...(n.wave ? { wave: n.wave } : {}),
   };
 }
 
@@ -284,8 +287,8 @@ export function mapPoints(shape, f) {
       return { ...shape, tl: g(shape.tl), tr: g(shape.tr), bl: g(shape.bl) };
     }
     default: {
-      const mapNodes = (nodes) =>
-        nodes.map((n) => {
+      const mapNodes = (nodes, closed) => {
+        const out = nodes.map((n) => {
           if (n.frozen) return n;
           const p = f(n);
           return {
@@ -296,10 +299,12 @@ export function mapPoints(shape, f) {
             smooth: !!n.smooth,
           };
         });
+        return hasWave(nodes) ? carryWaves(nodes, out, closed, f) : out;
+      };
       return {
         ...shape,
-        nodes: mapNodes(shape.nodes),
-        holes: shape.holes ? shape.holes.map(mapNodes) : shape.holes,
+        nodes: mapNodes(shape.nodes, shape.closed),
+        holes: shape.holes ? shape.holes.map((r) => mapNodes(r, true)) : shape.holes,
       };
     }
   }
@@ -358,6 +363,13 @@ export function stretchFactors(box, handle, p, { center = false, uniform = false
 /** Medidas de papel (mm) del estilo que crecen con la escala de la forma. */
 const SIZE_KEYS = ['strokeWidth', 'casingWidth', 'waveAmp', 'waveLen', 'ornamentSpacing', 'ornamentGap', 'ornamentSize', 'patternSize', 'markerSize', 'pointSize', 'profileSize', 'profileGap', 'profileHaloWidth'];
 
+/** Escala por `k` las ondas de discordancia de una forma (van en metros, no en mm de papel). Recursivo en grupos. */
+export function scaleWaves(shape, k) {
+  if (shape.type === 'group') return { ...shape, children: shape.children.map((c) => scaleWaves(c, k)) };
+  if (shape.type !== 'path' || ![shape.nodes, ...(shape.holes || [])].some(hasWave)) return shape;
+  return { ...shape, nodes: scaleNodeWaves(shape.nodes, k), holes: shape.holes ? shape.holes.map((r) => scaleNodeWaves(r, k)) : shape.holes };
+}
+
 /**
  * Escala por `k` lo que no son coordenadas y no sigue a la geometría: grosores
  * de trazo y de halo, ondas, ornamentos, tramas, flechas, puntos y el halo del
@@ -379,7 +391,7 @@ export function scaleSizes(shape, k) {
     style = { ...st };
     for (const key of SIZE_KEYS) if (st[key] > 0) style[key] = r(st[key]);
   }
-  const out = { ...shape, style };
+  const out = { ...scaleWaves(shape, k), style };
   if (shape.type === 'text' && shape.haloWidth > 0) out.haloWidth = r(shape.haloWidth);
   return out;
 }
@@ -453,6 +465,7 @@ export function segmentControls(a, b) {
 export function flattenNodes(nodes, closed, tol = 0.5) {
   const out = [];
   if (!nodes || !nodes.length) return out;
+  nodes = expandWaves(nodes, closed);
   out.push([nodes[0].x, nodes[0].y]);
   const n = nodes.length;
   const count = closed ? n : n - 1;
@@ -494,6 +507,8 @@ export function segmentCount(nodes, closed) {
 /**
  * Punto más cercano sobre el trazo (por muestreo). {segIndex, t, dist, point}
  * Con `maxDist`, los tramos que quedan más lejos que eso se saltan (null si todos).
+ * En un tramo de discordancia se mide al camino de la arista, descontando la
+ * altura de la onda: tocar la curva es tocar la arista.
  */
 export function nearestOnPath(nodes, closed, pt, samples = 24, maxDist = Infinity) {
   const count = segmentCount(nodes, closed);
@@ -502,8 +517,10 @@ export function nearestOnPath(nodes, closed, pt, samples = 24, maxDist = Infinit
     const a = nodes[i];
     const b = nodes[(i + 1) % nodes.length];
     const [p0, p1, p2, p3] = segmentControls(a, b);
+    const slack = a.wave ? waveReach(a.wave) : 0;
     if (
       maxDist < Infinity &&
+      !slack &&
       (Math.min(p0.x, p1.x, p2.x, p3.x) > pt.x + maxDist || Math.max(p0.x, p1.x, p2.x, p3.x) < pt.x - maxDist || Math.min(p0.y, p1.y, p2.y, p3.y) > pt.y + maxDist || Math.max(p0.y, p1.y, p2.y, p3.y) < pt.y - maxDist)
     )
       continue;
@@ -519,7 +536,7 @@ export function nearestOnPath(nodes, closed, pt, samples = 24, maxDist = Infinit
       u = Math.max(0, Math.min(1, u));
       const x = q0[0] + u * dx;
       const y = q0[1] + u * dy;
-      const d = Math.hypot(pt.x - x, pt.y - y);
+      const d = Math.max(0, Math.hypot(pt.x - x, pt.y - y) - slack);
       if (!best || d < best.dist) best = { segIndex: i, t: (s + u) / steps, dist: d, point: { x, y } };
     }
   }
@@ -545,6 +562,7 @@ export function splitNodes(nodes, closed, index, t = 0.5) {
   // con los controles en los extremos NO lo es y correría el nodo
   const [mx, my] = isLine ? [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t] : cubicAt(a, p1, p2, b, t);
   const node = makeNode(mx, my, isLine ? null : r0, isLine ? null : r1, !isLine);
+  if (a.wave) node.wave = a.wave; // la discordancia sigue por el nodo nuevo
   if (!isLine) {
     a.hOut = q0;
     b.hIn = q2;
@@ -826,7 +844,7 @@ export function hullBox(shape) {
   if (shape.type !== 'path') return null;
   let b = hulls.get(shape);
   if (b === undefined) {
-    b = hullOf([shape.nodes || [], ...(shape.holes || [])]);
+    b = hullOf([expandWaves(shape.nodes || [], shape.closed), ...(shape.holes || []).map((r) => expandWaves(r, true))]);
     hulls.set(shape, b);
   }
   return b;

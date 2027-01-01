@@ -17,6 +17,7 @@ import { coordPreview, parseCoordText, toLonLat, formatDMS } from '../proj.js';
 import { askConfirm, askText } from './dialog.js';
 import { h, sec, row, select, btn } from './dom.js';
 import { newId } from '../vector.js';
+import { expandWaves } from '../waveEdge.js';
 import { imageFiles, imageRect, drawImageRect } from '../raster/rasterView.js';
 import { saveFile, download, pickFiles } from '../io/store.js';
 
@@ -106,8 +107,8 @@ export class VectorGeorefSession {
           return parts.push(`<circle cx="${x}" cy="${y}" r="2.5" fill="#f97316"/>`);
         }
         if (s.type === 'image') return ring([s.tl, s.tr, { x: s.tr.x + s.bl.x - s.tl.x, y: s.tr.y + s.bl.y - s.tl.y }, s.bl], true);
-        ring(s.nodes, s.closed);
-        (s.holes || []).forEach((hn) => ring(hn, true));
+        ring(expandWaves(s.nodes, s.closed), s.closed);
+        (s.holes || []).forEach((hn) => ring(expandWaves(hn, true), true));
       };
       for (const l of this.chosen()) {
         if (l.kind === 'vector') l.items.forEach(walk);

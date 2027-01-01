@@ -403,6 +403,12 @@ falla y pliegue, discordancia ondulada y tramas de litología.
   PDF lo reproduzca igual. Vale también para las etiquetas de capa.
 - **Línea ondulada (discordancia)**: forma «Ondulada» con amplitud y longitud
   de onda en mm; el halo, el trazo y las puntas la siguen.
+- **Rectángulo con discordancia** (panel Geología y barra): techo y base
+  ondulados por separado, con longitud de onda, amplitud y concavidad. Vale
+  también para polígonos ya dibujados. La onda es paramétrica
+  (`src/waveEdge.js`): relleno, contorno y exportaciones la siguen y no agrega
+  nodos. Mover un vértice de su extremo mueve toda la arista, salvo que se le
+  hayan agregado nodos.
 - **Ornamentos de falla y pliegue**, con la geometría de FieldDraw: dientes
   (falla inversa / cabalgamiento), tic con bolita (normal), pares de medias
   flechas (dextral / sinestral) y flechas divergentes o convergentes

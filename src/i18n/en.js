@@ -1,5 +1,16 @@
 /** Español → inglés. `{}` es un hueco; ver i18n.js. */
 export default {
+"Rectángulo con discordancia: en Geología (y junto al rectángulo en la barra) se dibujan cajas cuyo techo y base pueden ser líneas onduladas, cada una con su longitud de onda, amplitud y concavidad (arcos hacia arriba, hacia abajo u ondulada simétrica). También se activa en rectángulos y polígonos ya dibujados. El relleno, la trama y el contorno siguen la curva, en pantalla y en todas las exportaciones. Con Nodos, mover un vértice del borde de la discordancia mueve toda la arista; si le agregas nodos, cada uno se mueve solo. Dos cajas con la misma arista y los mismos valores calzan exactas": "Rectangle with unconformity: in Geology (and next to the rectangle in the toolbar) you can draw boxes whose top and base can be wavy lines, each with its own wavelength, amplitude and concavity (arcs upward, downward or symmetric waves). It can also be turned on for rectangles and polygons already drawn. Fill, pattern and outline follow the curve, on screen and in every export. With Nodes, moving a vertex at the end of the unconformity moves the whole edge; if you add nodes to it, each one moves on its own. Two boxes with the same edge and the same values match exactly",
+"Rectángulo con discordancia": "Rectangle with unconformity",
+"Dibujar rectángulo con discordancia": "Draw rectangle with unconformity",
+"Techo en discordancia": "Unconformity at top",
+"Base en discordancia": "Unconformity at base",
+"Concavidad": "Concavity",
+"Cóncava hacia arriba": "Concave up",
+"Cóncava hacia abajo": "Concave down",
+"Ondulada simétrica": "Symmetric wave",
+"Selecciona un rectángulo o polígono, o dibuja uno nuevo.": "Select a rectangle or polygon, or draw a new one.",
+"Sirve también para rectángulos y polígonos ya dibujados: selecciónalos y activa el techo o la base. Con la herramienta Nodos (A), mover un vértice del borde de la discordancia mueve toda esa arista; si le agregas nodos, cada uno se mueve solo.": "It also works on rectangles and polygons already drawn: select them and turn on the top or the base. With the Nodes tool (A), moving a vertex at the end of the unconformity moves that whole edge; if you add nodes to it, each one moves on its own.",
 "Estirar sin deformar: las esquinas de un objeto o imagen conservan siempre la proporción y solo los tiradores de los lados (ahora redondos) la cambian; las capas de imagen también tienen sus ocho tiradores. En celular: botones de deshacer y rehacer abajo a la izquierda, tiradores y botones más grandes, el dedo dibuja y mueve desde el comienzo, el panel se abre como hoja inferior sin tapar el dibujo (su manija lo agranda o lo cierra) y Copiar / Pegar están siempre a mano. Pegar acepta también texto suelto, que entra como objeto de texto.": "Stretch without distortion: corners of an object or image keep its proportions; only the side handles (now round) change them. Image layers also have eight handles. On phones: undo and redo at the bottom left, larger handles and buttons, finger drawing from the start, the panel opens as a bottom sheet, and Copy / Paste are always at hand. Paste also accepts plain text, which becomes a text object.",
 "(.gisdrawer, con imágenes incrustadas)": "(.gisdrawer, with embedded images)",
 "(a escala de {} % respecto de A4)": "(scaled to {} % of A4)",

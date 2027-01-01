@@ -13,7 +13,7 @@
  */
 
 import { TRANSFORMS, fitTransform } from './georef.js';
-import { mapPoints } from './vector.js';
+import { mapPoints, scaleWaves } from './vector.js';
 
 export { TRANSFORMS };
 
@@ -52,10 +52,13 @@ export function localScaleRotation(forward, p, d = 1) {
 
 /** Aplica la transformación a una forma (y a sus hijos). */
 export function georefShape(shape, forward) {
-  return mapPoints(shape, (p) => {
+  if (shape.type === 'group') return { ...shape, children: shape.children.map((c) => georefShape(c, forward)) };
+  const out = mapPoints(shape, (p) => {
     const [x, y] = forward([p.x, p.y]);
     return { ...p, x, y };
   });
+  // las ondas de discordancia se miden en unidades del dibujo: toman la escala del lugar
+  return shape.nodes?.length ? scaleWaves(out, localScaleRotation(forward, [shape.nodes[0].x, shape.nodes[0].y]).scale) : out;
 }
 
 /**
