@@ -23,7 +23,7 @@
 
 import { defaultStyle, defaultTextStyle } from './style.js';
 import { approxMeasure, layoutText } from './textLayout.js';
-import { carryWaves, expandWaves, hasWave, scaleNodeWaves, waveReach } from './waveEdge.js';
+import { carryWaves, expandWaves, hasWave, scaleNodeWaves } from './waveEdge.js';
 
 let counter = 0;
 export function newId(prefix = 's') {
@@ -517,7 +517,7 @@ export function nearestOnPath(nodes, closed, pt, samples = 24, maxDist = Infinit
     const a = nodes[i];
     const b = nodes[(i + 1) % nodes.length];
     const [p0, p1, p2, p3] = segmentControls(a, b);
-    const slack = a.wave ? waveReach(a.wave) : 0;
+    const slack = a.wave?.amp || 0;
     if (
       maxDist < Infinity &&
       !slack &&

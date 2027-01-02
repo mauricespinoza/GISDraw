@@ -10,8 +10,8 @@
 
 import { adjustRuns } from '../richText.js';
 import { BLEND_MODES, defaultLabels, findLayer, makeRasterLayer, makeVectorLayer, addLayer, removeLayer, removeLayers, moveLayerTo, moveGroupNextTo, groupLayers, ungroupLayers, updateGroup, findGroup, groupMembers, setLayerGroup, duplicateLayer, updateLayer, mapShapes, layerOfShape, layerColor } from '../doc.js';
-import { DASHES, MARKERS, POINT_SHAPES, defaultStyle, nodesD, textMeasurer } from '../style.js';
-import { WAVE_LIMITS, edgeWave, expandWaves, waveDefaults } from '../waveEdge.js';
+import { DASHES, MARKERS, POINT_SHAPES, defaultStyle, textMeasurer } from '../style.js';
+import { WAVE_LIMITS, edgeWave, waveDefaults } from '../waveEdge.js';
 import { ORNAMENTS, ORNAMENT_LIMITS, ornamentDefaults } from '../ornaments.js';
 import { PROFILE_DIP, PROFILE_STRIKE, PROFILE_LIMITS, dipOf, profileDefaults, profileHaloDefaults, profilePreview } from '../profileSymbols.js';
 import { PATTERNS, PATTERN_GROUPS, patternPreview } from '../patterns.js';
@@ -64,13 +64,6 @@ const LINE_PRESETS = [
   { short: 'Dique', label: 'Dique', style: { stroke: '#ff0000', strokeWidth: 0.4 } },
   { short: 'Discordancia', label: 'Discordancia (ondulada)', style: { stroke: '#000000', strokeWidth: 0.35, wavy: true, waveAmp: 0.7, waveLen: 3.6 } },
 ];
-
-/** Muestra de la forma de la onda según su concavidad. */
-function wavePreview(c) {
-  const nodes = expandWaves([{ x: 4, y: 0, wave: { side: 't', amp: 5, len: 20, c } }, { x: 64, y: 0 }], false);
-  const mid = 12 - 5 * c;
-  return `<svg viewBox="0 0 68 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="${nodesD(nodes, false, (x, y) => [x, mid - y])}"/></svg>`;
-}
 
 /** Colores rápidos: los de la simbología geológica habitual y unos neutros. */
 const QUICK_COLORS = ['#000000', '#4b5563', '#9ca3af', '#ffffff', '#0000ff', '#ff0000', '#ff00ff', '#8b4513', '#15803d', '#86efac', '#fde047', '#f97316', '#0ea5e9', '#c4b5fd'];
@@ -979,19 +972,16 @@ export class Panels {
     const edge = (side, label) => {
       const own = polys.map((p) => edgeWave(p, side)).find(Boolean);
       const on = polys.length ? !!own : saved[side].on;
-      const w = own ? { amp: r2(own.amp / k), len: r2(own.len / k), c: own.c || 0 } : saved[side];
+      const w = own ? { amp: r2(own.amp / k), len: r2(own.len / k), ph: own.ph || 0 } : saved[side];
       const edit = (patch, final = true) => app.editWave(side, patch, final);
-      const shape = (c, name) =>
-        h('button', { class: `pat wide${Math.sign(Math.round(w.c * 100)) === c ? ' on' : ''}`, title: name, 'aria-label': name, html: wavePreview(c), onclick: () => edit({ c }) });
-      const pct = Math.round(Math.abs(w.c) * 100);
+      const pct = Math.round((w.ph || 0) * 100);
       return [
         check(label, on, (v) => edit({ on: v })),
         ...(on
           ? [
               row('Long. onda (mm)', num(w.len, (v) => v > 0 && edit({ len: v }), { step: lim.len.step, min: lim.len.min, slide: [lim.len.min, lim.len.max], oninput: (v) => edit({ len: v }, false) })),
               row('Amplitud (mm)', num(w.amp, (v) => v > 0 && edit({ amp: v }), { step: lim.amp.step, min: lim.amp.min, slide: [lim.amp.min, lim.amp.max], oninput: (v) => edit({ amp: v }, false) })),
-              h('div', { class: 'pat-grid wave-grid' }, shape(1, 'Cóncava hacia arriba'), shape(0, 'Ondulada simétrica'), shape(-1, 'Cóncava hacia abajo')),
-              pct ? row('Concavidad', ...slider({ min: 5, max: 100, step: 5, value: pct, fmt: (v) => `${v}%`, oninput: (v) => edit({ c: (Math.sign(w.c) * v) / 100 }, false), onchange: (v) => edit({ c: (Math.sign(w.c) * v) / 100 }) })) : null,
+              row('Mover crestas', ...slider({ min: -50, max: 50, value: pct, fmt: (v) => `${v > 0 ? '+' : ''}${v}%`, oninput: (v) => edit({ ph: v / 100 }, false), onchange: (v) => edit({ ph: v / 100 }) })),
             ]
           : []),
       ];
@@ -1002,7 +992,7 @@ export class Panels {
         ? h('p', { class: 'hint' }, 'Selecciona un rectángulo o polígono, o dibuja uno nuevo.')
         : [...edge('t', 'Techo en discordancia'), ...edge('b', 'Base en discordancia')],
       btn('Dibujar rectángulo con discordancia', () => app.editor.setTool('wavyrect'), 'primary'),
-      h('p', { class: 'hint' }, 'Sirve también para rectángulos y polígonos ya dibujados: selecciónalos y activa el techo o la base. Con la herramienta Nodos (A), mover un vértice del borde de la discordancia mueve toda esa arista; si le agregas nodos, cada uno se mueve solo.'),
+      h('p', { class: 'hint' }, '«Mover crestas» las corre a la izquierda o a la derecha, en % de la longitud de onda, sin mover los vértices. Sirve también para rectángulos y polígonos ya dibujados: selecciónalos y activa el techo o la base. Con la herramienta Nodos (A), mover un vértice del borde de la discordancia mueve toda esa arista; si le agregas nodos, cada uno se mueve solo.'),
     );
   }
 

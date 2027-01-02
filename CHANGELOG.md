@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v125
+
+Rectángulo con discordancia: «Mover crestas» corre las crestas a la izquierda o a la derecha con un deslizador, por separado en el techo y la base y sin mover los vértices. Se quitó la concavidad: las cajas que la tenían quedan con la onda simétrica
+
 ## v124
 
 Rectángulo con discordancia: en Geología (y junto al rectángulo en la barra) se dibujan cajas cuyo techo y base pueden ser líneas onduladas, cada una con su longitud de onda, amplitud y concavidad (arcos hacia arriba, hacia abajo u ondulada simétrica). También se activa en rectángulos y polígonos ya dibujados. El relleno, la trama y el contorno siguen la curva, en pantalla y en todas las exportaciones. Con Nodos, mover un vértice del borde de la discordancia mueve toda la arista; si le agregas nodos, cada uno se mueve solo. Dos cajas con la misma arista y los mismos valores calzan exactas

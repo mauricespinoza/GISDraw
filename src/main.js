@@ -2422,7 +2422,7 @@ class App {
 
   /**
    * Discordancia en el techo ('t') o la base ('b') de los polígonos
-   * seleccionados. `patch`: { on, amp, len, c }, con medidas en mm de papel.
+   * seleccionados. `patch`: { on, amp, len, ph }, con medidas en mm de papel.
    * Lo elegido queda también para el próximo rectángulo con discordancia.
    */
   editWave(side, patch, final = true) {
@@ -2440,7 +2440,7 @@ class App {
       if (patch.on === false) return setEdgeWave(s, side, null);
       if (!now && !patch.on) return s;
       const pick = (key, m) => (patch[key] != null ? patch[key] * m : now ? now[key] : set[key] * m);
-      return setEdgeWave(s, side, { amp: pick('amp', k), len: pick('len', k), c: pick('c', 1) });
+      return setEdgeWave(s, side, { amp: pick('amp', k), len: pick('len', k), ph: pick('ph', 1) || 0 });
     };
     const next = mapShapes(base, sel.map((s) => s.id), apply);
     if (final) {
