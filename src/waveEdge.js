@@ -2,7 +2,7 @@
  * Aristas de discordancia: tramos de un trazo que se dibujan ondulados.
  *
  * La onda es PARAMÉTRICA. El nodo donde empieza el tramo lleva
- * `wave: { side, amp, len, c }` y las ondulaciones se calculan al vuelo
+ * `wave: { side, amp, len, ph }` y las ondulaciones se calculan al vuelo
  * (`expandWaves`), así que no son nodos del usuario: la arista se sigue
  * editando por sus extremos (o por los nodos que se le agreguen, y entonces la
  * onda sigue el camino que formen). Como la onda sale de los nodos, el relleno,
@@ -12,10 +12,11 @@
  *  - amp   semialtura de la onda, en metros (unidades del dibujo).
  *  - len   longitud de onda, en metros. Se ajusta un poco para que quepa un
  *          número entero de ondas y la arista empiece y termine en sus vértices.
- *  - c     concavidad, de -1 a 1: 0 = ondulada simétrica; 1 = arcos cóncavos
- *          hacia arriba, con las puntas hacia arriba; -1 = lo contrario. Con
- *          arcos, las puntas caen en los vértices: los cóncavos hacia arriba
- *          cuelgan de la arista y los otros se levantan sobre ella.
+ *  - ph    desplazamiento lateral de las crestas, en fracción de onda (de -0,5
+ *          a 0,5; positivo = a la derecha). Los vértices no se mueven: el lado
+ *          de la caja se alarga o acorta hasta donde empieza la curva.
+ *
+ * (Las cajas de la v124 pueden traer además `c`, la concavidad; se ignora.)
  *
  * «Arriba» es el de la hoja, y la onda se recorre siempre de izquierda a
  * derecha: dos cajas que comparten la arista, aunque la recorran en sentidos
@@ -27,7 +28,7 @@ const MAX_WAVES = 1500;
 const TAU = 2 * Math.PI;
 
 const segsOf = (nodes, closed) => (nodes.length < 2 ? 0 : closed ? nodes.length : nodes.length - 1);
-const same = (a, b) => !!a && !!b && a.side === b.side && a.amp === b.amp && a.len === b.len && a.c === b.c;
+const same = (a, b) => !!a && !!b && a.side === b.side && a.amp === b.amp && a.len === b.len && (a.ph || 0) === (b.ph || 0);
 
 export const hasWave = (nodes) => !!nodes && nodes.some((n) => n.wave);
 
@@ -82,7 +83,7 @@ function basePath(nodes, run) {
 /** Nodos Bézier de la onda de una arista, en el orden del trazo; null si no se puede ondular. */
 function waveNodes(nodes, run) {
   const { amp, len } = run.wave;
-  const c = Math.max(-1, Math.min(1, run.wave.c || 0));
+  const th0 = -TAU * (run.wave.ph || 0);
   let pts = basePath(nodes, run);
   const fwd = forward(nodes[run.start], nodes[(run.start + run.count) % nodes.length]);
   if (!fwd) pts = pts.reverse();
@@ -105,17 +106,14 @@ function waveNodes(nodes, run) {
     const t = seg > 0 ? (d - cum[lo - 1]) / seg : 0;
     return [pts[lo - 1][0] + t * (pts[lo][0] - pts[lo - 1][0]), pts[lo - 1][1] + t * (pts[lo][1] - pts[lo - 1][1])];
   };
-  // trocoide: seno con la punta (arriba si c > 0) cada vez más aguda y el valle más redondo
-  // parte en la punta si es de arcos y a media altura si es simétrica: los extremos no cortan un arco
-  const th0 = (c * Math.PI) / 2;
   const pos = (th) => {
-    const s = (lam / TAU) * (th + c * (Math.cos(th0 + th) - Math.cos(th0)));
+    const s = (lam / TAU) * th;
     const p = at(s);
     // la normal se toma entre dos puntos algo separados: en un quiebre la onda gira sin cortarse
     const a = at(s - lam / 4);
     const b = at(s + lam / 4);
     const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const off = amp * (Math.sin(th0 + th) - Math.sin(th0));
+    const off = amp * Math.sin(th0 + th);
     return [p[0] - ((b[1] - a[1]) / d) * off, p[1] + ((b[0] - a[0]) / d) * off];
   };
   const N = waves * STEPS;
@@ -149,6 +147,18 @@ export function expandWaves(nodes, closed) {
   return known[slot] || (known[slot] = expand(nodes, closed));
 }
 
+const at = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 1e-9;
+
+/** Lleva un nodo (y la manija con que llega su otro lado) hasta `q`. */
+function moveTo(nd, q) {
+  const dx = q.x - nd.x;
+  const dy = q.y - nd.y;
+  if (nd.hIn) nd.hIn = { x: nd.hIn.x + dx, y: nd.hIn.y + dy };
+  if (nd.hOut) nd.hOut = { x: nd.hOut.x + dx, y: nd.hOut.y + dy };
+  nd.x = q.x;
+  nd.y = q.y;
+}
+
 function expand(nodes, closed) {
   const n = nodes.length;
   const segs = segsOf(nodes, closed);
@@ -167,9 +177,17 @@ function expand(nodes, closed) {
     const step = wave ? run.count : 1;
     const next = plain(nodes[(i + step) % n]);
     if (wave) {
+      const end = wave[wave.length - 1];
+      // la curva no parte en el vértice si las crestas están desplazadas: el lado llega hasta ella
+      if (cur.waved && !at(cur, wave[0])) {
+        out.push(cur);
+        cur = { ...wave[0], hIn: null };
+      } else moveTo(cur, wave[0]);
       cur.hOut = wave[0].hOut;
-      next.hIn = wave[wave.length - 1].hIn;
       out.push(cur, ...wave.slice(1, -1));
+      moveTo(next, end);
+      next.hIn = end.hIn;
+      next.waved = true;
     } else {
       cur.hOut = nodes[i].hOut || null;
       out.push(cur);
@@ -177,13 +195,14 @@ function expand(nodes, closed) {
     cur = next;
     k += step;
   }
-  if (closed && segs) out[0].hIn = cur.hIn;
-  else out.push(cur);
-  return out;
+  if (!closed || !segs) out.push(cur);
+  else if (startOf.has(i0) && cur.waved && !at(cur, out[0])) out.push(cur);
+  else {
+    if (cur.waved) moveTo(out[0], cur);
+    out[0].hIn = cur.hIn;
+  }
+  return out.map(({ waved: _, ...nd }) => nd);
 }
-
-/** Cuánto se aparta la curva de la línea entre sus vértices, como máximo. */
-export const waveReach = (w) => w.amp * (1 + Math.sin((Math.min(1, Math.abs(w.c || 0)) * Math.PI) / 2));
 
 /* --------------------------------------------------------------- edición */
 
@@ -204,18 +223,18 @@ export function wavePartner(nodes, closed, i) {
 }
 
 /**
- * Las ondas de `after` (los nodos `before` ya transformados por `f`) con la
- * concavidad que se ve: al girar media vuelta o reflejar una caja, sus arcos
- * quedan mirando para el otro lado. Modifica `after`.
+ * Las ondas de `after` (los nodos `before` ya transformados por `f`) con las
+ * crestas donde se ven: al girar media vuelta o reflejar una caja cambia el
+ * sentido en que se recorre la onda o su lado de arriba. Modifica `after`.
  */
 export function carryWaves(before, after, closed, f) {
   for (const r of waveRuns(before, closed)) {
     const n = before.length;
     const j = (r.start + r.count) % n;
-    let c = r.wave.c || 0;
+    let ph = r.wave.ph || 0;
     const a = before[r.start];
     const b = before[j];
-    if (c && r.start !== j) {
+    if (r.start !== j) {
       const s = forward(a, b) ? 1e-3 : -1e-3;
       const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const q0 = f(m);
@@ -223,11 +242,15 @@ export function carryWaves(before, after, closed, f) {
       const A = after[r.start];
       const B = after[j];
       const left = (B.x - A.x) * (q1.y - q0.y) - (B.y - A.y) * (q1.x - q0.x) > 0;
-      if (left !== forward(A, B)) c = -c;
+      const turned = forward(a, b) !== forward(A, B);
+      const flipped = left !== forward(A, B);
+      if (turned) ph = -ph;
+      if (turned !== flipped) ph += 0.5;
+      ph = ph === 0 ? 0 : ph - Math.ceil(ph - 0.5); // entre -0,5 y 0,5
     }
     for (let k = 0; k < r.count; k++) {
       const i = (r.start + k) % n;
-      after[i] = { ...after[i], wave: { ...r.wave, c } };
+      after[i] = { ...after[i], wave: { side: r.wave.side, amp: r.wave.amp, len: r.wave.len, ph } };
     }
   }
   return after;
@@ -291,7 +314,7 @@ export function sideSegments(nodes, side) {
   return best.list;
 }
 
-/** Onda del techo o de la base de un polígono ({ amp, len, c }), o null. */
+/** Onda del techo o de la base de un polígono ({ amp, len, ph }), o null. */
 export function edgeWave(shape, side) {
   return shape?.nodes?.find((n) => n.wave?.side === side)?.wave || null;
 }
@@ -307,11 +330,11 @@ export function setEdgeWave(shape, side, wave) {
     nodes: shape.nodes.map((n, i) => {
       if (!segs.has(i)) return n;
       const { wave: _, ...rest } = n;
-      return wave ? { ...rest, wave: { side, amp: wave.amp, len: wave.len, c: wave.c || 0 } } : rest;
+      return wave ? { ...rest, wave: { side, amp: wave.amp, len: wave.len, ph: wave.ph || 0 } } : rest;
     }),
   };
 }
 
 /** Medidas de papel (mm) y límites de los controles. */
 export const WAVE_LIMITS = { amp: { min: 0.1, max: 5, step: 0.1 }, len: { min: 0.8, max: 20, step: 0.2 } };
-export const waveDefaults = () => ({ t: { on: true, amp: 1, len: 8, c: 0 }, b: { on: false, amp: 1, len: 8, c: 0 } });
+export const waveDefaults = () => ({ t: { on: true, amp: 1, len: 8, ph: 0 }, b: { on: false, amp: 1, len: 8, ph: 0 } });

@@ -16,7 +16,7 @@ const ok = (name, cond, extra = '') => {
 const near = (a, b, t = 1e-6) => Math.abs(a - b) <= t;
 const X = 500000;
 const Y = 7400000;
-const W = { amp: 5, len: 20, c: 0 };
+const W = { amp: 5, len: 20, ph: 0 };
 const rect = () => makeRectPath(X, Y, X + 100, Y + 50, defaultStyle());
 const top = (s) => flattenShape(s, 0.01)[0].pts.filter((p) => p[1] > Y + 25);
 /** ¿Las dos curvas son la misma? (cada punto de una está sobre la otra, a menos de 1 mm en 100 m) */
@@ -27,22 +27,27 @@ console.log('== geometría ==');
   const r = rect();
   ok('sin ondas, los mismos nodos', expandWaves(r.nodes, true) === r.nodes);
   const t = setEdgeWave(r, 't', W);
-  const b = setEdgeWave(t, 'b', { ...W, c: -1 });
-  ok('no agrega nodos', b.nodes.length === 4 && edgeWave(b, 't').c === 0 && edgeWave(b, 'b').c === -1);
+  const b = setEdgeWave(t, 'b', { ...W, ph: 0.25 });
+  ok('no agrega nodos', b.nodes.length === 4 && edgeWave(b, 't').ph === 0 && edgeWave(b, 'b').ph === 0.25);
   const box = shapeBBox(t);
   ok('el techo sube y baja la amplitud', near(box.y + box.h, Y + 55, 0.01) && near(box.y, Y), JSON.stringify(box));
   ok('los lados no cambian', near(box.x, X, 1e-6) && near(box.w, 100, 1e-6));
   const h = hullBox(t);
   ok('la caja rápida contiene la onda', h[3] >= Y + 55 - 0.01 && h[3] < Y + 57);
   ok('ida y vuelta: área igual con onda simétrica', near(measure(t).area, 5000, 1), measure(t).area);
-  const up = measure(setEdgeWave(r, 't', { ...W, c: 1 })).area;
-  const dn = measure(setEdgeWave(r, 't', { ...W, c: -1 })).area;
-  ok('cóncava hacia arriba quita área al techo; hacia abajo, agrega', near(up, 5000 - 750, 2) && near(dn, 5000 + 750, 2), `${up} ${dn}`);
-  const maxima = (c) => {
-    const p = top(setEdgeWave(r, 't', { ...W, c })).sort((a, q) => a[0] - q[0]);
-    return p.filter((q, i) => i && i < p.length - 1 && q[1] > p[i - 1][1] && q[1] >= p[i + 1][1]).length;
+  const crests = (ph) => {
+    const p = top(setEdgeWave(r, 't', { ...W, ph })).sort((a, q) => a[0] - q[0]);
+    return p.filter((q, i) => i && i < p.length - 1 && q[1] > p[i - 1][1] && q[1] >= p[i + 1][1]).map((q) => q[0] - X);
   };
-  ok('cinco ondas en 100 m con 20 m por onda', maxima(0) === 5 && maxima(1) === 4 && maxima(-1) === 5, `${maxima(0)} ${maxima(1)}`);
+  const at0 = [5, 25, 45, 65, 85];
+  ok('cinco ondas en 100 m con 20 m por onda', crests(0).length === 5 && crests(0).every((x, i) => near(x, at0[i], 0.3)), crests(0).join());
+  ok('desplazar 20 % corre las crestas 4 m a la derecha', crests(0.2).every((x, i) => near(x, at0[i] + 4, 0.3)), crests(0.2).join());
+  ok('y -20 %, a la izquierda', crests(-0.2).every((x, i) => near(x, at0[i] - 4, 0.3)), crests(-0.2).join());
+  const sh = setEdgeWave(r, 't', { ...W, ph: 0.25 }); // parte en un valle
+  ok('los vértices no se mueven', sh.nodes.every((n, i) => n.x === r.nodes[i].x && n.y === r.nodes[i].y));
+  ok('el lado termina donde empieza la curva, sin sobrar', top(sh).filter((p) => near(p[0], X, 1e-6) || near(p[0], X + 100, 1e-6)).every((p) => near(p[1], Y + 45, 1e-6)));
+  ok('el área se conserva', near(measure(sh).area, 5000, 1), measure(sh).area);
+  ok('una caja de la v124 con concavidad se dibuja simétrica', match(top({ ...r, nodes: r.nodes.map((n, i) => (i === 2 ? { ...n, wave: { side: 't', amp: 5, len: 20, c: 1 } } : n)) }), top(t)));
   const pen = makePath([makeNode(X, Y), makeNode(X + 100, Y), makeNode(X + 90, Y + 50), makeNode(X + 40, Y + 60), makeNode(X + 10, Y + 50)], { closed: true });
   ok('techo de varios tramos', sideSegments(pen.nodes, 't').join() === '2,3' && sideSegments(pen.nodes, 'b').join() === '0');
   const cw = { ...pen, nodes: reverseNodes(pen.nodes, true) };
@@ -56,10 +61,10 @@ console.log('== geometría ==');
 }
 
 console.log('== cajas vecinas ==');
-for (const c of [0, 0.6, 1, -1]) {
-  const below = setEdgeWave(rect(), 't', { ...W, c });
-  const above = setEdgeWave(makeRectPath(X, Y + 50, X + 100, Y + 90, defaultStyle()), 'b', { ...W, c });
-  ok(`techo de una = base de la otra (c = ${c})`, match(top(below), flattenShape(above, 0.01)[0].pts.filter((p) => p[1] < Y + 75)));
+for (const ph of [0, 0.2, 0.5, -0.35]) {
+  const below = setEdgeWave(rect(), 't', { ...W, ph });
+  const above = setEdgeWave(makeRectPath(X, Y + 50, X + 100, Y + 90, defaultStyle()), 'b', { ...W, ph });
+  ok(`techo de una = base de la otra (ph = ${ph})`, match(top(below), flattenShape(above, 0.01)[0].pts.filter((p) => p[1] < Y + 75)));
 }
 
 console.log('== vértices ==');
@@ -94,16 +99,15 @@ console.log('== vértices ==');
 
 console.log('== transformaciones ==');
 {
-  const s = setEdgeWave(rect(), 't', { ...W, c: 1 });
+  const s = setEdgeWave(rect(), 't', { ...W, ph: 0.15 });
   const o = { x: X + 50, y: Y + 25 };
-  const c = (q) => edgeWave(q, 't').c;
-  ok('mover no cambia la onda', c(translateShape(s, 10, 20)) === 1);
-  ok('girar media vuelta', c(rotateShape(s, o, 180)) === -1);
-  ok('girar poco', c(rotateShape(s, o, 30)) === 1);
-  ok('reflejar arriba ↔ abajo', c(reflectShape(s, o, 0)) === -1);
-  ok('reflejar izquierda ↔ derecha', c(reflectShape(s, o, 90)) === 1);
-  const turned = rotateShape(s, o, 180);
-  ok('media vuelta: la misma figura girada', match(flattenShape(turned, 0.01)[0].pts, flattenShape(s, 0.01)[0].pts.map(([x, y]) => [2 * o.x - x, 2 * o.y - y])));
+  const pts = (q) => flattenShape(q, 0.01)[0].pts;
+  const moved = (f) => pts(s).map(([x, y]) => f(x - o.x, y - o.y)).map(([x, y]) => [o.x + x, o.y + y]);
+  ok('mover no cambia la onda', edgeWave(translateShape(s, 10, 20), 't').ph === 0.15);
+  ok('girar poco: la misma figura girada', match(pts(rotateShape(s, o, 30)), moved((x, y) => [x * Math.cos(Math.PI / 6) - y * Math.sin(Math.PI / 6), x * Math.sin(Math.PI / 6) + y * Math.cos(Math.PI / 6)])));
+  ok('girar media vuelta', match(pts(rotateShape(s, o, 180)), moved((x, y) => [-x, -y])));
+  ok('reflejar arriba ↔ abajo', match(pts(reflectShape(s, o, 0)), moved((x, y) => [x, -y])));
+  ok('reflejar izquierda ↔ derecha', match(pts(reflectShape(s, o, 90)), moved((x, y) => [-x, y])));
   const k = edgeWave(scaleSizes(s, 2), 't');
   ok('escalar los tamaños escala la onda', k.amp === 10 && k.len === 40);
   const g = edgeWave(georefShape(s, ([x, y]) => [3 * x, 3 * y]), 't');

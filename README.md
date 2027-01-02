@@ -404,8 +404,8 @@ falla y pliegue, discordancia ondulada y tramas de litología.
 - **Línea ondulada (discordancia)**: forma «Ondulada» con amplitud y longitud
   de onda en mm; el halo, el trazo y las puntas la siguen.
 - **Rectángulo con discordancia** (panel Geología y barra): techo y base
-  ondulados por separado, con longitud de onda, amplitud y concavidad. Vale
-  también para polígonos ya dibujados. La onda es paramétrica
+  ondulados por separado, con longitud de onda, amplitud y desplazamiento
+  lateral de las crestas. Vale también para polígonos ya dibujados. La onda es paramétrica
   (`src/waveEdge.js`): relleno, contorno y exportaciones la siguen y no agrega
   nodos. Mover un vértice de su extremo mueve toda la arista, salvo que se le
   hayan agregado nodos.

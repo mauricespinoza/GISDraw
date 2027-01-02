@@ -2887,7 +2887,7 @@ export class Editor {
     let shape = makeRectPath(start[0], start[1], end[0], end[1], style);
     for (const side of ['t', 'b']) {
       const w = set[side];
-      if (w?.on) shape = setEdgeWave(shape, side, { amp: w.amp * k, len: w.len * k, c: w.c });
+      if (w?.on) shape = setEdgeWave(shape, side, { amp: w.amp * k, len: w.len * k, ph: w.ph });
     }
     return shape;
   }

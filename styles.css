@@ -1303,17 +1303,6 @@ body {
   gap: 6px;
 }
 
-.wave-grid {
-  grid-template-columns: repeat(3, 1fr);
-  margin-bottom: 8px;
-}
-
-.wave-grid .pat {
-  aspect-ratio: auto;
-  min-height: 40px;
-  color: var(--ink);
-}
-
 .pat {
   width: 100%;
   aspect-ratio: 1;
