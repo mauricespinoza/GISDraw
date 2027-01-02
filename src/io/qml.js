@@ -229,6 +229,7 @@ export function symbolToStyle(symbolEl, refScale = 25000) {
         st.wavy = true;
         st.waveAmp = Number(gd.amp) || st.waveAmp;
         st.waveLen = Number(gd.len) || st.waveLen;
+        st.wavePhase = Number(gd.phase) || 0;
         st.stroke = gd.stroke || '#000000';
         st.strokeWidth = Number(gd.width) || 0.35;
         st.strokeOpacity = Number(gd.opacity ?? 1);
@@ -569,15 +570,16 @@ export function waveSvg(st) {
   const pts = [];
   for (let i = 0; i <= 32; i++) {
     const x = -L / 2 + (L * i) / 32;
+    // (las crestas corridas valen para una línea dibujada de izquierda a derecha: el símbolo no sabe su sentido)
     // GISDrawer desplaza a la derecha del avance A·sen(2πd/L); el ciclo n va centrado en d = L/2 + nL
-    pts.push(`${x.toFixed(4)} ${(-A * Math.sin((2 * Math.PI * x) / L)).toFixed(4)}`);
+    pts.push(`${x.toFixed(4)} ${(-A * Math.sin(2 * Math.PI * (x / L - (st.wavePhase || 0)))).toFixed(4)}`);
   }
   const d = `M${pts.join('L')}`;
   const casing = cw
     ? `<path d="${d}" fill="none" stroke="${st.casingColor || '#ffffff'}" stroke-opacity="${st.casingOpacity ?? 1}" stroke-width="${cw}" stroke-linecap="round" stroke-linejoin="round"/>`
     : '';
   const W = (2 * S).toFixed(3);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${W}" viewBox="${-S} ${-S} ${W} ${W}" data-gd="wave" data-gd-amp="${A}" data-gd-len="${L}" data-gd-stroke="${st.stroke}" data-gd-width="${w}" data-gd-opacity="${st.strokeOpacity ?? 1}" data-gd-casing="${st.casing ? 1 : 0}" data-gd-casing-color="${st.casingColor || ''}" data-gd-casing-width="${st.casingWidth || 0}">${casing}<path d="${d}" fill="none" stroke="${st.stroke}" stroke-opacity="${st.strokeOpacity ?? 1}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${W}" viewBox="${-S} ${-S} ${W} ${W}" data-gd="wave" data-gd-amp="${A}" data-gd-len="${L}" data-gd-phase="${st.wavePhase || 0}" data-gd-stroke="${st.stroke}" data-gd-width="${w}" data-gd-opacity="${st.strokeOpacity ?? 1}" data-gd-casing="${st.casing ? 1 : 0}" data-gd-casing-color="${st.casingColor || ''}" data-gd-casing-width="${st.casingWidth || 0}">${casing}<path d="${d}" fill="none" stroke="${st.stroke}" stroke-opacity="${st.strokeOpacity ?? 1}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
 function waveLayer(st) {

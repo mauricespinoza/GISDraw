@@ -65,6 +65,8 @@ const LINE_PRESETS = [
   { short: 'Discordancia', label: 'Discordancia (ondulada)', style: { stroke: '#000000', strokeWidth: 0.35, wavy: true, waveAmp: 0.7, waveLen: 3.6 } },
 ];
 
+const pctSigned = (v) => `${v > 0 ? '+' : ''}${v}%`;
+
 /** Colores rápidos: los de la simbología geológica habitual y unos neutros. */
 const QUICK_COLORS = ['#000000', '#4b5563', '#9ca3af', '#ffffff', '#0000ff', '#ff0000', '#ff00ff', '#8b4513', '#15803d', '#86efac', '#fde047', '#f97316', '#0ea5e9', '#c4b5fd'];
 
@@ -954,6 +956,8 @@ export class Panels {
       row('Forma', select({ straight: 'Recta', wavy: 'Ondulada' }, s.wavy ? 'wavy' : 'straight', (v) => edit({ wavy: v === 'wavy' }))),
       s.wavy ? row('Amplitud (mm)', num(s.waveAmp, fin('waveAmp'), { step: 0.1, min: 0.1, slide: [0.1, 5], oninput: live('waveAmp') })) : null,
       s.wavy ? row('Long. onda (mm)', num(s.waveLen, fin('waveLen'), { step: 0.2, min: 0.8, slide: [0.8, 20], oninput: live('waveLen') })) : null,
+      s.wavy ? row('Mover crestas', ...slider({ min: -50, max: 50, value: Math.round((s.wavePhase || 0) * 100), fmt: pctSigned, oninput: (v) => live('wavePhase')(v / 100), onchange: (v) => fin('wavePhase')(v / 100) })) : null,
+      h('p', { class: 'hint' }, 'Para líneas, nuevas o ya dibujadas: la onda sigue todo el trazo, con sus nodos y curvas. «Mover crestas» las corre a la izquierda o a la derecha, en % de la longitud de onda.'),
     );
     return [this.styleHead(shapes), presetSec, ornSec, this.profileSection(s, edit, live, fin), wavySec, this.waveSection(shapes), patSec];
   }
@@ -981,7 +985,7 @@ export class Panels {
           ? [
               row('Long. onda (mm)', num(w.len, (v) => v > 0 && edit({ len: v }), { step: lim.len.step, min: lim.len.min, slide: [lim.len.min, lim.len.max], oninput: (v) => edit({ len: v }, false) })),
               row('Amplitud (mm)', num(w.amp, (v) => v > 0 && edit({ amp: v }), { step: lim.amp.step, min: lim.amp.min, slide: [lim.amp.min, lim.amp.max], oninput: (v) => edit({ amp: v }, false) })),
-              row('Mover crestas', ...slider({ min: -50, max: 50, value: pct, fmt: (v) => `${v > 0 ? '+' : ''}${v}%`, oninput: (v) => edit({ ph: v / 100 }, false), onchange: (v) => edit({ ph: v / 100 }) })),
+              row('Mover crestas', ...slider({ min: -50, max: 50, value: pct, fmt: pctSigned, oninput: (v) => edit({ ph: v / 100 }, false), onchange: (v) => edit({ ph: v / 100 }) })),
             ]
           : []),
       ];
@@ -989,7 +993,7 @@ export class Panels {
     return sec(
       'Rectángulo con discordancia',
       shapes.length && !polys.length
-        ? h('p', { class: 'hint' }, 'Selecciona un rectángulo o polígono, o dibuja uno nuevo.')
+        ? h('p', { class: 'hint' }, 'Selecciona un rectángulo o polígono, o dibuja uno nuevo. Para una línea, usa «Discordancia (línea ondulada)», aquí arriba.')
         : [...edge('t', 'Techo en discordancia'), ...edge('b', 'Base en discordancia')],
       btn('Dibujar rectángulo con discordancia', () => app.editor.setTool('wavyrect'), 'primary'),
       h('p', { class: 'hint' }, '«Mover crestas» las corre a la izquierda o a la derecha, en % de la longitud de onda, sin mover los vértices. Sirve también para rectángulos y polígonos ya dibujados: selecciónalos y activa el techo o la base. Con la herramienta Nodos (A), mover un vértice del borde de la discordancia mueve toda esa arista; si le agregas nodos, cada uno se mueve solo.'),

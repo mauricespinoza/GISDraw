@@ -3,12 +3,13 @@
  * está usando. Debe coincidir con `VERSION` de sw.js (lo vigila
  * test/sw.test.mjs): subir las dos juntas en cada publicación.
  */
-export const APP_VERSION = 'v125';
+export const APP_VERSION = 'v126';
 
 export const APP_AUTHOR = { name: 'Mauricio Espinoza', email: 'mauricio.e.espinoza@gmail.com' };
 
 /** Últimos cambios (el más reciente primero); se muestran en «Acerca de». */
 export const CHANGELOG = [
+  ['v126', 'Discordancia en líneas: «Mover crestas» también corre las crestas de una línea ondulada, nueva o ya dibujada, siempre hacia la izquierda o la derecha de la hoja, sin importar en qué sentido se dibujó'],
   ['v125', 'Rectángulo con discordancia: «Mover crestas» corre las crestas a la izquierda o a la derecha con un deslizador, por separado en el techo y la base y sin mover los vértices. Se quitó la concavidad: las cajas que la tenían quedan con la onda simétrica'],
   ['v124', 'Rectángulo con discordancia: en Geología (y junto al rectángulo en la barra) se dibujan cajas cuyo techo y base pueden ser líneas onduladas, cada una con su longitud de onda, amplitud y concavidad (arcos hacia arriba, hacia abajo u ondulada simétrica). También se activa en rectángulos y polígonos ya dibujados. El relleno, la trama y el contorno siguen la curva, en pantalla y en todas las exportaciones. Con Nodos, mover un vértice del borde de la discordancia mueve toda la arista; si le agregas nodos, cada uno se mueve solo. Dos cajas con la misma arista y los mismos valores calzan exactas'],
   ['v123', 'Zoom con dos dedos otra vez inmediato en el iPad: la v122 lo ignoraba si el lápiz estaba cerca de la pantalla o recién levantado. Ahora dos dedos que se separan o se juntan siempre hacen zoom, salvo mientras el lápiz está dibujando, y la palma apoyada sigue sin mover el dibujo'],

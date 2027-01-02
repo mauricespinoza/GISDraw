@@ -52,7 +52,7 @@ export function waveRuns(nodes, closed) {
 }
 
 /** ¿La arista de `a` a `b` ya va de izquierda a derecha (o de abajo hacia arriba, si es vertical)? */
-function forward(a, b) {
+export function goesRight(a, b) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   return Math.abs(dx) > 1e-6 * Math.abs(dy) ? dx > 0 : dy >= 0;
@@ -85,7 +85,7 @@ function waveNodes(nodes, run) {
   const { amp, len } = run.wave;
   const th0 = -TAU * (run.wave.ph || 0);
   let pts = basePath(nodes, run);
-  const fwd = forward(nodes[run.start], nodes[(run.start + run.count) % nodes.length]);
+  const fwd = goesRight(nodes[run.start], nodes[(run.start + run.count) % nodes.length]);
   if (!fwd) pts = pts.reverse();
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -235,15 +235,15 @@ export function carryWaves(before, after, closed, f) {
     const a = before[r.start];
     const b = before[j];
     if (r.start !== j) {
-      const s = forward(a, b) ? 1e-3 : -1e-3;
+      const s = goesRight(a, b) ? 1e-3 : -1e-3;
       const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const q0 = f(m);
       const q1 = f({ x: m.x - s * (b.y - a.y), y: m.y + s * (b.x - a.x) }); // hacia arriba de la onda
       const A = after[r.start];
       const B = after[j];
       const left = (B.x - A.x) * (q1.y - q0.y) - (B.y - A.y) * (q1.x - q0.x) > 0;
-      const turned = forward(a, b) !== forward(A, B);
-      const flipped = left !== forward(A, B);
+      const turned = goesRight(a, b) !== goesRight(A, B);
+      const flipped = left !== goesRight(A, B);
       if (turned) ph = -ph;
       if (turned !== flipped) ph += 0.5;
       ph = ph === 0 ? 0 : ph - Math.ceil(ph - 0.5); // entre -0,5 y 0,5

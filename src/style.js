@@ -25,7 +25,7 @@ import { ornamentsSvg } from './ornaments.js';
 import { hasProfileSymbols, profileParts } from './profileSymbols.js';
 import { patternDef } from './patterns.js';
 import { flattenNodes, imageCorners, imageCrop } from './vector.js';
-import { expandWaves } from './waveEdge.js';
+import { expandWaves, goesRight } from './waveEdge.js';
 import { compoundHaloSvg } from './compound.js';
 import { dataUriSize } from './io/aiSvg.js';
 import { anchorOf, hardSpaces, layoutText, measureText } from './textLayout.js';
@@ -83,6 +83,7 @@ export function defaultStyle() {
     wavy: false, // línea ondulada (discordancia)
     waveAmp: 0.7, // mm
     waveLen: 3.6, // mm por ciclo
+    wavePhase: 0, // crestas corridas a la derecha de la hoja, en fracción de onda (-0,5 a 0,5)
     ornament: 'none', // ver ornaments.js
     ornamentSize: 1,
     ornamentSpacing: 6.9, // mm
@@ -494,9 +495,10 @@ export function screenLine(shape, P, tol = 0.3) {
  * por una sinusoide de amplitud `amp` y longitud de onda `len`. Se muestrea a
  * len/20 para que la curva salga suave sin necesitar Béziers. La fase arranca
  * en cero en el primer vértice, así dos tramos digitalizados seguidos no
- * quedan en contrafase al unirse en el vértice compartido.
+ * quedan en contrafase al unirse en el vértice compartido. `phase`: fracción
+ * de onda que se corren las crestas en el sentido de avance.
  */
-export function wavyPoints(pts, amp, len) {
+export function wavyPoints(pts, amp, len, phase = 0) {
   if (pts.length < 2 || amp <= 0 || len <= 0) return pts;
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -518,10 +520,16 @@ export function wavyPoints(pts, amp, len) {
     // normal del tramo (a la izquierda del sentido de avance en pantalla)
     const nx = (a[1] - b[1]) / L;
     const ny = (b[0] - a[0]) / L;
-    const off = amp * Math.sin((2 * Math.PI * d) / len);
+    const off = amp * Math.sin(2 * Math.PI * (d / len - phase));
     out.push([x + nx * off, y + ny * off]);
   }
   return out;
+}
+
+/** Corrimiento de las crestas de una línea en su sentido de avance: en el estilo es hacia la derecha de la hoja, se haya dibujado como sea. */
+function lineWavePhase(shape) {
+  const ph = shape.style.wavePhase || 0;
+  return ph && !goesRight(shape.nodes[0], shape.nodes[shape.nodes.length - 1]) ? -ph : ph;
 }
 
 const ptsD = (pts) => `M${pts.map((p) => `${r2(p[0])} ${r2(p[1])}`).join('L')}`;
@@ -583,7 +591,7 @@ export function pathToSvg(shape, ctx, extraAttrs = '') {
     const prof = hasProfileSymbols(s);
     const base = (s.ornament && s.ornament !== 'none') || s.wavy || prof ? screenLine(shape, ctx.P, tol) : null;
     // discordancia: la misma línea, ondulada; halo, trazo y puntas la siguen
-    const wave = s.wavy && base ? wavyPoints(base, (s.waveAmp ?? 0.7) * ctx.mmToPx, (s.waveLen ?? 3.6) * ctx.mmToPx) : null;
+    const wave = s.wavy && base ? wavyPoints(base, (s.waveAmp ?? 0.7) * ctx.mmToPx, (s.waveLen ?? 3.6) * ctx.mmToPx, lineWavePhase(shape)) : null;
     if (wave) d = ptsD(wave);
     // ornamentos (dientes, tics, flechas): el halo va POR DEBAJO de la traza
     let orn = { halo: '', symbols: '' };
