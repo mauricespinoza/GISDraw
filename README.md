@@ -402,7 +402,7 @@ falla y pliegue, discordancia ondulada y tramas de litología.
   nunca tapa el interior. Está hecho así (y no con `paint-order`) para que el
   PDF lo reproduzca igual. Vale también para las etiquetas de capa.
 - **Línea ondulada (discordancia)**: forma «Ondulada» con amplitud y longitud
-  de onda en mm; el halo, el trazo y las puntas la siguen.
+  de onda en mm, y crestas que se corren a los lados; el halo, el trazo y las puntas la siguen.
 - **Rectángulo con discordancia** (panel Geología y barra): techo y base
   ondulados por separado, con longitud de onda, amplitud y desplazamiento
   lateral de las crestas. Vale también para polígonos ya dibujados. La onda es paramétrica

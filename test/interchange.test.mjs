@@ -263,6 +263,7 @@ const AI = `<?xml version="1.0" encoding="UTF-8"?>
   ok(w.includes('data-gd="wave"') && (w.match(/<path/g) || []).length === 2, 'SVG de la onda con su halo');
   const ys = [...w.matchAll(/L[-\d.]+ ([-\d.]+)/g)].map((m) => Number(m[1]));
   near(Math.max(...ys), 0.7, 0.01, 'amplitud');
+  ok(waveSvg({ ...st, wavePhase: 0.25 }).includes('data-gd-phase="0.25"') && /d="M-1\.8000 -?0\.7000/.test(waveSvg({ ...st, wavePhase: 0.25 })), 'crestas corridas en el símbolo');
   const both = styleToSymbolXml({ ...st, ornament: 'thrust' }, 'line', '0');
   ok((both.match(/class="MarkerLine"/g) || []).length === 2, 'onda + ornamento');
 }

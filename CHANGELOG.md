@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v126
+
+Discordancia en líneas: «Mover crestas» también corre las crestas de una línea ondulada, nueva o ya dibujada, siempre hacia la izquierda o la derecha de la hoja, sin importar en qué sentido se dibujó
+
 ## v125
 
 Rectángulo con discordancia: «Mover crestas» corre las crestas a la izquierda o a la derecha con un deslizador, por separado en el techo y la base y sin mover los vértices. Se quitó la concavidad: las cajas que la tenían quedan con la onda simétrica

@@ -109,6 +109,18 @@ const ctx = (extra = {}) => ({ P: (x, y) => [x, y], mmToPx: 1, ptToPx: 0.352778,
   const shape = makePath([makeNode(0, 0), makeNode(100, 0)], { style: { ...defaultStyle(), wavy: true, waveAmp: 2, waveLen: 10, stroke: '#000', strokeWidth: 0.5 } });
   const svg = pathToSvg(shape, ctx());
   ok(svg.split('L').length > 100, 'pathToSvg dibuja la onda');
+  // crestas corridas: siempre hacia la derecha de la hoja, se dibuje como se dibuje la línea
+  const crests = (sh) => {
+    const p = [...pathToSvg(sh, ctx()).match(/ d="M([^"]+)"/)[1].matchAll(/([-\d.]+) ([-\d.]+)/g)].map((m) => [+m[1], +m[2]]).sort((a, b) => a[0] - b[0]);
+    return p.filter((q, i) => i && i < p.length - 1 && q[1] < p[i - 1][1] && q[1] <= p[i + 1][1]).map((q) => q[0]);
+  };
+  for (const nodes of [shape.nodes, [...shape.nodes].reverse()]) {
+    const at = (ph) => crests({ ...shape, nodes, style: { ...shape.style, wavePhase: ph } });
+    const [a, b] = [at(0), at(0.2)];
+    ok(b.slice(0, 5).every((x) => a.some((y) => Math.abs(x - y - 2) < 0.6)), 'crestas 20 % a la derecha');
+  }
+  const { wavePhase: _, ...old } = shape.style;
+  ok(pathToSvg({ ...shape, style: old }, ctx()) === svg, 'una línea ondulada de antes queda igual');
   ok(pathToSvg({ ...shape, style: { ...shape.style, wavy: false } }, ctx()).includes('M0 0L100 0'), 'sin onda es la recta original (M..L)');
 }
 
